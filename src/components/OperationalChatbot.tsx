@@ -1,35 +1,34 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Bot,
-  Send,
-  X,
-  Sparkles,
-  HelpCircle,
-  Train,
-  CheckCircle2,
   AlertTriangle,
-  Wrench,
-  ShieldCheck,
-  Minimize2,
-  Maximize2,
-  MessageSquare,
+  Bot,
+  Check,
+  CircleHelp,
+  LoaderCircle,
   RefreshCw,
-  ExternalLink,
-  ChevronRight,
-  Database,
-  FileText,
+  Send,
+  Trash2,
+  X,
 } from 'lucide-react';
-import { TrainSet, InductionDecisionPlan, HourlyDemandCycle, DepotConfig, TicketBookingTelemetry } from '../types';
+import {
+  AgentApiError,
+  AgentApiResponse,
+  AgentHealthResponse,
+  AgentToolResult,
+  agentErrorMessage,
+  createAgentSessionId,
+  getAgentHealth,
+  sendAgentMessage,
+} from '../services/agentApi';
+import {
+  buildAgentConversationMessage,
+  getAgentToolActivities,
+} from '../services/agentChatPresentation';
 
 interface OperationalChatbotProps {
   isOpen: boolean;
   onClose: () => void;
   onOpen: () => void;
-  fleet: TrainSet[];
-  decision: InductionDecisionPlan;
-  currentCycle: HourlyDemandCycle;
-  depot: DepotConfig;
-  ticketTelemetry?: TicketBookingTelemetry;
   initialQuery?: string | null;
   onClearInitialQuery?: () => void;
 }
@@ -38,378 +37,563 @@ interface ChatMessage {
   id: string;
   sender: 'user' | 'assistant';
   text: string;
-  timestamp: string;
-  confirmationBadge?: string;
-  relatedTrainId?: string;
+  createdAt: string;
+  response?: AgentApiResponse;
+  failed?: boolean;
+  retryUserMessageId?: string;
+}
+
+const SUGGESTED_PROMPTS = [
+  'What is MetroInductAI?',
+  'What forecast data is currently available?',
+  'Show me the highest predicted station demand in the available forecast.',
+  'Compare the saved baseline and XGBoost evaluation metrics.',
+  'Explain the limitations of the current ridership data.',
+  'Calculate train equivalents for a comparable passenger load of 1600, capacity 1000, load factor 0.8, and 2 service cycles.',
+];
+
+const timeLabel = (date: Date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function formatNumber(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+    : '—';
+}
+
+function responseBlocks(text: string): React.ReactNode[] {
+  return text.trim().split(/\n\s*\n/).filter(Boolean).map((block, index) => {
+    const lines = block.split('\n');
+    if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
+      return (
+        <ul key={index} className="my-1 list-disc space-y-1 pl-5">
+          {lines.map((line, itemIndex) => <li key={itemIndex}>{line.replace(/^\s*[-*]\s+/, '')}</li>)}
+        </ul>
+      );
+    }
+    if (lines.every((line) => /^\s*\d+[.)]\s+/.test(line))) {
+      return (
+        <ol key={index} className="my-1 list-decimal space-y-1 pl-5">
+          {lines.map((line, itemIndex) => <li key={itemIndex}>{line.replace(/^\s*\d+[.)]\s+/, '')}</li>)}
+        </ol>
+      );
+    }
+    return (
+      <p key={index} className="my-1 whitespace-pre-wrap">
+        {lines.map((line, lineIndex) => <React.Fragment key={lineIndex}>{lineIndex > 0 && <br />}{line}</React.Fragment>)}
+      </p>
+    );
+  });
+}
+
+function WarningList({ items }: { items: unknown[] }) {
+  const warnings = items.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 5);
+  if (!warnings.length) return null;
+  return (
+    <ul className="mt-2 space-y-1 border-t border-amber-100 pt-2 text-[11px] text-amber-900">
+      {warnings.map((warning, index) => <li key={index}>• {warning}</li>)}
+    </ul>
+  );
+}
+
+function ForecastResultCard({ value }: { value: unknown }) {
+  if (!isRecord(value)) return null;
+  const provenance = isRecord(value.provenance) ? value.provenance : {};
+  const summary = isRecord(value.summary) ? value.summary : {};
+  const forecastRows = Array.isArray(value.forecasts)
+    ? value.forecasts
+    : Array.isArray(value.highest_predicted_series)
+      ? value.highest_predicted_series
+      : [];
+  const timestamp = Array.isArray(summary.forecast_timestamps_utc)
+    ? summary.forecast_timestamps_utc.filter((item): item is string => typeof item === 'string').join(', ')
+    : undefined;
+  const warnings = Array.isArray(value.warnings) ? value.warnings : [];
+  const limitations = Array.isArray(value.limitations) ? value.limitations : [];
+
+  return (
+    <section className="mt-2 rounded-xl border border-sky-200 bg-white p-3 text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-xs font-bold text-sky-950">Saved forecast result</h4>
+        {provenance.source_validation_status === 'NEEDS_REVIEW' && (
+          <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+            Source needs review
+          </span>
+        )}
+      </div>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+        <dt className="text-slate-500">Prediction run</dt><dd className="break-all font-mono">{String(provenance.prediction_run_id ?? '—')}</dd>
+        <dt className="text-slate-500">Model run</dt><dd className="break-all font-mono">{String(provenance.model_run_id ?? '—')}</dd>
+        <dt className="text-slate-500">Source file label</dt><dd>{String(provenance.source_filename ?? 'Not provided')}</dd>
+        <dt className="text-slate-500">Source fingerprint</dt><dd className="font-mono">{typeof provenance.source_sha256 === 'string' ? provenance.source_sha256.slice(0, 12) + '…' : 'Not provided'}</dd>
+        <dt className="text-slate-500">Dataset label</dt><dd>{String(provenance.dataset_designation ?? 'Not provided')}</dd>
+        <dt className="text-slate-500">Timezone</dt><dd>{String(provenance.timezone_label ?? 'Not provided')}</dd>
+        <dt className="text-slate-500">Forecast time</dt><dd className="col-span-2 break-all">{timestamp || 'Shown per station below'}</dd>
+      </dl>
+      {forecastRows.length > 0 && (
+        <div className="mt-2 overflow-x-auto rounded-lg border border-slate-100">
+          <table className="w-full min-w-[340px] text-left text-[11px]">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr><th className="px-2 py-1.5 font-semibold">Station</th><th className="px-2 py-1.5 font-semibold">Forecast time</th><th className="px-2 py-1.5 text-right font-semibold">Predicted entries</th></tr>
+            </thead>
+            <tbody>
+              {forecastRows.slice(0, 10).map((row, index) => {
+                if (!isRecord(row)) return null;
+                return (
+                  <tr key={index} className="border-t border-slate-100">
+                    <td className="px-2 py-1.5">{String(row.station_id ?? '—')}</td>
+                    <td className="px-2 py-1.5">{String(row.predicted_timestamp_local ?? row.predicted_timestamp_utc ?? '—')}</td>
+                    <td className="px-2 py-1.5 text-right font-mono">{formatNumber(row.predicted_passenger_demand)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {typeof summary.station_route_series_count === 'number' && (
+        <p className="mt-2 text-[11px] text-slate-600">
+          {summary.station_route_series_count} station/route series; these values are not a system total or train load.
+        </p>
+      )}
+      <WarningList items={[...warnings, ...limitations]} />
+    </section>
+  );
+}
+
+function PlanningResultCard({ value }: { value: unknown }) {
+  if (!isRecord(value) || !isRecord(value.planner_result)) return null;
+  const planner = value.planner_result;
+  const demand = isRecord(planner.demand) ? planner.demand : {};
+  const assumptions = isRecord(planner.assumptions) ? planner.assumptions : {};
+  const fleetAssessment = isRecord(value.fleet_assessment) ? value.fleet_assessment : {};
+  const operatingPeriod = isRecord(demand.operatingPeriod) ? demand.operatingPeriod : {};
+  const warnings = [
+    ...(Array.isArray(planner.warnings) ? planner.warnings : []),
+    ...(Array.isArray(planner.constraintViolations) ? planner.constraintViolations : []),
+    ...(Array.isArray(value.limitations) ? value.limitations : []),
+  ];
+  const eligibleDeployment = Array.isArray(planner.eligibleDeploymentTrainIds)
+    ? planner.eligibleDeploymentTrainIds.length
+    : null;
+  const eligibleStandby = Array.isArray(planner.eligibleStandbyTrainIds)
+    ? planner.eligibleStandbyTrainIds.length
+    : null;
+
+  return (
+    <section className="mt-2 rounded-xl border border-violet-200 bg-white p-3 text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-xs font-bold text-violet-950">Illustrative planning calculation</h4>
+        <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-900">
+          {String(planner.status ?? 'Status unavailable')}
+        </span>
+      </div>
+      <p className="mt-1 text-[11px] text-slate-500">User-supplied passenger load • not an operational decision</p>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+        <dt className="text-slate-500">Comparable passenger load</dt><dd>{formatNumber(demand.predictedPassengerCount)}</dd>
+        <dt className="text-slate-500">Demand measure</dt><dd>{String(demand.measure ?? 'Not provided')}</dd>
+        <dt className="text-slate-500">Operating window</dt><dd className="col-span-2 break-all">{String(operatingPeriod.start ?? '—')} to {String(operatingPeriod.end ?? '—')} ({String(operatingPeriod.timeZone ?? 'fixed offset')})</dd>
+        <dt className="text-slate-500">Effective capacity per train/window</dt><dd>{formatNumber(planner.effectivePassengerCapacityPerTrainPerWindow)}</dd>
+        <dt className="text-slate-500">Train equivalents</dt><dd className="font-semibold">{formatNumber(planner.requiredTrainEquivalents)}</dd>
+        <dt className="text-slate-500">Fleet assessment</dt><dd>{String(fleetAssessment.status ?? 'Not available')}</dd>
+        {eligibleDeployment !== null && <><dt className="text-slate-500">Eligible for deployment</dt><dd>{eligibleDeployment}</dd></>}
+        {eligibleStandby !== null && <><dt className="text-slate-500">Eligible for standby</dt><dd>{eligibleStandby}</dd></>}
+      </dl>
+      <p className="mt-2 border-t border-violet-100 pt-2 text-[10px] text-slate-600">
+        Assumptions: capacity {formatNumber(assumptions.nominalPassengerCapacityPerTrain)}, load factor {formatNumber(assumptions.targetLoadFactor)}, cycles {formatNumber(assumptions.serviceCyclesPerTrainPerWindow)}, standby target {formatNumber(assumptions.standbyTarget)}.
+      </p>
+      <WarningList items={warnings} />
+    </section>
+  );
+}
+
+function ModelEvaluationCard({ value }: { value: unknown }) {
+  if (!isRecord(value)) return null;
+  const historical = isRecord(value.historical_evaluation) ? value.historical_evaluation : null;
+  const source = historical && isRecord(historical.source) ? historical.source : {};
+  const baseline = historical && isRecord(historical.baseline_metrics) ? historical.baseline_metrics : {};
+  const xgboost = historical && isRecord(historical.xgboost_metrics) ? historical.xgboost_metrics : {};
+  const rows = isRecord(value.latest_ablation_study) && Array.isArray(value.latest_ablation_study.experiments)
+    ? value.latest_ablation_study.experiments.filter(isRecord)
+    : [];
+  const study = isRecord(value.latest_ablation_study) ? value.latest_ablation_study : {};
+  const metric = (metrics: Record<string, unknown>, key: string, suffix = '') => {
+    const current = metrics[key];
+    return typeof current === 'number' && Number.isFinite(current) ? `${current.toFixed(2)}${suffix}` : '—';
+  };
+
+  return (
+    <section className="mt-2 rounded-xl border border-indigo-200 bg-white p-3 text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-xs font-bold text-indigo-950">Saved model evaluation</h4>
+        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold">{String(value.status ?? 'Status unavailable')}</span>
+      </div>
+      {historical ? <>
+        <p className="mt-1 text-[10px] text-slate-500">Historical test results · {String(historical.run_id ?? 'run unavailable')} · {String(historical.model_version ?? 'model version unavailable')}</p>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[10px]">
+          <dt className="text-slate-500">Source</dt><dd>{String(source.filename ?? 'Not available')} · {String(source.validation_status ?? 'unknown')} · {formatNumber(source.coverage_percent)}% coverage</dd>
+          <dt className="text-slate-500">Test period</dt><dd>{String((isRecord(historical.test_period) && historical.test_period.start_utc) ?? '—')} to {String((isRecord(historical.test_period) && historical.test_period.end_utc) ?? '—')}</dd>
+          <dt className="text-slate-500">Rows</dt><dd>{formatNumber(isRecord(historical.test_period) ? historical.test_period.row_count : null)} · same targets for both models</dd>
+        </dl>
+        <div className="mt-2 overflow-x-auto rounded-lg border border-slate-100"><table className="w-full min-w-[360px] text-[10px]"><thead className="bg-slate-50 text-slate-500"><tr><th className="px-2 py-1 text-left">Model</th><th className="px-2 py-1 text-right">MAE</th><th className="px-2 py-1 text-right">RMSE</th><th className="px-2 py-1 text-right">WAPE</th><th className="px-2 py-1 text-right">MAPE</th></tr></thead><tbody className="divide-y divide-slate-100"><tr><td className="px-2 py-1">Hour-of-week baseline</td><td className="px-2 py-1 text-right">{metric(baseline, 'mae')}</td><td className="px-2 py-1 text-right">{metric(baseline, 'rmse')}</td><td className="px-2 py-1 text-right">{metric(baseline, 'wape_percent', '%')}</td><td className="px-2 py-1 text-right">{metric(baseline, 'mape_percent', '%')}</td></tr><tr><td className="px-2 py-1">XGBoost</td><td className="px-2 py-1 text-right">{metric(xgboost, 'mae')}</td><td className="px-2 py-1 text-right">{metric(xgboost, 'rmse')}</td><td className="px-2 py-1 text-right">{metric(xgboost, 'wape_percent', '%')}</td><td className="px-2 py-1 text-right">{metric(xgboost, 'mape_percent', '%')}</td></tr></tbody></table></div>
+        <p className="mt-1 text-[9px] text-slate-500">MAPE excludes {formatNumber(xgboost.mape_zero_target_exclusion_count)} zero targets. Saved metrics are not a current forecast.</p>
+      </> : <p className="mt-1 text-[10px] text-slate-600">No saved historical evaluation is available.</p>}
+      <div className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[10px] text-amber-900">Bengaluru station-entry proxy data · not Hyderabad demand or train onboard occupancy. No operational readiness claim.</div>
+      {rows.length > 0 && <div className="mt-2 border-t border-slate-100 pt-2"><p className="text-[10px] font-semibold text-slate-700">Latest ablation study · {String(study.status ?? 'unknown')}</p><ul className="mt-1 space-y-1 text-[10px]">{rows.map((row, index) => <li key={index} className="flex justify-between gap-2"><span>{String(row.name ?? 'Experiment')}</span><strong>{String(row.status ?? 'unknown')}{isRecord(row.metrics) ? ` · MAE ${metric(row.metrics, 'mae')}` : ''}</strong></li>)}</ul></div>}
+      {Array.isArray(value.limitations) && <WarningList items={value.limitations} />}
+    </section>
+  );
+}
+
+function ToolActivity({ result }: { result: AgentToolResult }) {
+  const activities = getAgentToolActivities([result]);
+  const activity = activities[0];
+  const isSuccess = activity.status === 'SUCCESS';
+  return (
+    <div className="mt-2">
+      <div className={'flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11px] ' + (
+        isSuccess
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          : 'border-amber-200 bg-amber-50 text-amber-950'
+      )}>
+        {isSuccess ? <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+        <span><strong>{activity.label}.</strong> {activity.note}.</span>
+      </div>
+      {result.status === 'SUCCESS' && result.toolId === 'get_available_demand_forecast' && (
+        <ForecastResultCard value={result.result} />
+      )}
+      {result.status === 'SUCCESS' && result.toolId === 'calculate_demand_to_induction_plan' && (
+        <PlanningResultCard value={result.result} />
+      )}
+      {result.status === 'SUCCESS' && result.toolId === 'get_model_evaluation_benchmarks' && (
+        <ModelEvaluationCard value={result.result} />
+      )}
+    </div>
+  );
+}
+
+function AssistantMessage({ text }: { text: string }) {
+  return <div className="text-sm leading-relaxed text-slate-800">{responseBlocks(text)}</div>;
 }
 
 export const OperationalChatbot: React.FC<OperationalChatbotProps> = ({
   isOpen,
   onClose,
   onOpen,
-  fleet,
-  decision,
-  currentCycle,
-  depot,
-  ticketTelemetry,
   initialQuery,
   onClearInitialQuery,
 }) => {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      sender: 'assistant',
-      text: `Hello! I am your AI Operational & Maintenance Confirmation Assistant. Whenever you have a doubt regarding train induction, the 50,000 km maintenance interval, fleet allocations, or look-ahead feasibility, ask me anytime to confirm.`,
-      timestamp: 'Just now',
-      confirmationBadge: 'System Active & Grounded in Live Telemetry',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [isPending, setIsPending] = useState(false);
+  const [health, setHealth] = useState<AgentHealthResponse | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [isCheckingHealth, setIsCheckingHealth] = useState(false);
+  const scrollEndRef = useRef<HTMLDivElement>(null);
+  const inFlightRef = useRef(false);
+  const initialQueryRef = useRef<string | null>(null);
+  const [sessionId] = useState(createAgentSessionId);
 
-  // Auto-scroll on new messages
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isTyping]);
-
-  // Handle incoming initial queries (e.g. from HighMileageModule "Ask Chatbot" button)
-  useEffect(() => {
-    if (initialQuery && initialQuery.trim()) {
-      if (!isOpen) onOpen();
-      handleSend(initialQuery);
-      if (onClearInitialQuery) onClearInitialQuery();
+  const checkHealth = async () => {
+    setIsCheckingHealth(true);
+    try {
+      const status = await getAgentHealth();
+      setHealth(status);
+      setHealthError(null);
+    } catch (error) {
+      setHealth(null);
+      setHealthError(error instanceof AgentApiError ? error.message : 'Local agent health check failed.');
+    } finally {
+      setIsCheckingHealth(false);
     }
-  }, [initialQuery]);
-
-  // Categorized FAQ confirmation doubts
-  const quickDoubtCategories = [
-    {
-      label: 'Ticket Booking Rush',
-      query: 'Confirm the current passenger rush based on the automated ticket booking system and per-train occupancy.',
-    },
-    {
-      label: '50k km Maintenance',
-      query: 'Why is 50,000 km the mandatory overhaul interval and which trains exceed it?',
-    },
-    {
-      label: 'T-102 & T-110 Status',
-      query: 'Confirm why T-102 and T-110 are not dispatched for revenue service.',
-    },
-    {
-      label: 'Induction Quota',
-      query: 'How does the Service Agent calculate the active induction quota for current passenger demand?',
-    },
-    {
-      label: 'Look-Ahead Guarantee',
-      query: 'Confirm how One-Step Look-Ahead prevents depot fleet depletion in period t+1.',
-    },
-    {
-      label: 'PDF & CSV Export',
-      query: 'Confirm how to export official administrative PDF reports and CSV telemetry.',
-    },
-  ];
-
-  // Grounded verification logic
-  const generateConfirmationAnswer = (queryText: string): { reply: string; badge: string; trainId?: string } => {
-    const q = queryText.toLowerCase();
-
-    // 0. Ticket Booking System & Rush Inquiries
-    if (q.includes('ticket') || q.includes('rush') || q.includes('crowd') || q.includes('turnstile') || q.includes('occupancy') || q.includes('booking')) {
-      const ticketsCount = ticketTelemetry ? ticketTelemetry.totalTicketsBookedCurrentHour : Math.round(currentCycle.predictedDemand * 0.95);
-      const rushLevel = ticketTelemetry ? ticketTelemetry.rushLevel : (currentCycle.isPeak ? 'HEAVY_RUSH' : 'MODERATE');
-      const occupancy = ticketTelemetry ? ticketTelemetry.systemOccupancyRate : currentCycle.satisfactionRate;
-      const trainBookingsList = ticketTelemetry?.trainBookings || [];
-
-      return {
-        reply: `[CONFIRMATION: AUTOMATED FARE COLLECTION & TICKET BOOKING RUSH TELEMETRY]\n\n` +
-          `1. Current Passenger Rush Level: ${rushLevel.replace('_', ' ')} (${occupancy}% Active Capacity Loaded)\n` +
-          `• Total Tickets Booked in Active Period: ${ticketsCount.toLocaleString()} passengers\n` +
-          `• Ticketing Flow Velocity: ${ticketTelemetry ? ticketTelemetry.ticketingVelocityPerMin : Math.round(ticketsCount / 60)} tickets / minute\n\n` +
-          `2. Live Per-Train Ticket Allocations:\n` +
-          (trainBookingsList.length > 0
-            ? trainBookingsList.map((t) => `• ${t.trainId}: ${t.ticketsBooked.toLocaleString()} ticketed pax (${t.occupancyPercent}% capacity) - ${t.rushStatus.replace('_', ' ')} - Next stop: ${t.nextStop}`).join('\n')
-            : `• Active Trains (${decision.deployedTrainIds.join(', ')}): Carrying average ${Math.round(ticketsCount / Math.max(1, decision.deployedTrainIds.length))} passengers per 6-car train set.`) +
-          `\n\n3. Safety Threshold & Service Dispatch Advice:\n` +
-          (occupancy >= 100
-            ? `WARNING: Ticket bookings exceed 100% of standard seated capacity. Automated crowd management recommends injecting at least 1 hot standby reserve train from siding tracks immediately.`
-            : `System state confirmed normal. All turnstiles and deployed train carriages are operating within comfort compliance thresholds (< 85% comfort load factor).`),
-        badge: 'CONFIRMED: Automated Fare Collection Verified',
-      };
-    }
-
-    // 1. 50,000 km Maintenance interval inquiries
-    if (q.includes('50,000') || q.includes('50000') || q.includes('50k') || q.includes('interval') || q.includes('overhaul')) {
-      const near50k = fleet.filter((t) => t.mileage >= 45000).sort((a, b) => b.mileage - a.mileage);
-      const topTrain = near50k[0];
-
-      return {
-        reply: `[CONFIRMATION: 50,000 KM REGULATORY MAINTENANCE DIRECTIVE 50K-M]\n\n` +
-          `1. Why 50,000 km is Mandatory:\n` +
-          `In modern metro transit operations, rolling stock bogie assemblies, wheel tread profiles, traction motor bearings, and pneumatic brake systems experience exponential component fatigue beyond 50,000 km. Mandatory periodic overhaul ensures ultrasonic non-destructive testing (NDT) to prevent high-speed mainline axle failures.\n\n` +
-          `2. Current Fleet State Near 50,000 km:\n` +
-          `${near50k.map((t) => `• ${t.trainId}: ${t.mileage.toLocaleString()} km (${50000 - t.mileage <= 0 ? 'LIMIT EXCEEDED' : `${(50000 - t.mileage).toLocaleString()} km remaining`}) - Maint: ${t.maintenanceStatus}`).join('\n')}\n\n` +
-          `3. Policy Recommendation:\n` +
-          `Trains within 2,000 km of 50,000 km (such as ${topTrain ? topTrain.trainId : 'T-110'}) are penalized by the RL induction policy to reserve them for holding bay overhaul, dispatching lower-mileage train sets instead to equalize wear variance.`,
-        badge: 'CONFIRMED: Directive 50K-M Standard Verified',
-        trainId: topTrain?.trainId,
-      };
-    }
-
-    // 2. T-102 or T-110 specific queries
-    if (q.includes('t-102') || q.includes('t-110') || q.includes('why was') || q.includes('not selected') || q.includes('dispatched')) {
-      const t102 = fleet.find((t) => t.trainId === 'T-102');
-      const t110 = fleet.find((t) => t.trainId === 'T-110');
-
-      return {
-        reply: `[CONFIRMATION: TRAIN ALLOCATION AUDIT]\n\n` +
-          `• Train T-102 (Track #${t102?.trackNumber}): Accumulated mileage is ${t102?.mileage.toLocaleString()} km. Maintenance status is ${t102?.maintenanceStatus} with readiness = ${t102?.operationalReadiness ? 'True' : 'False'}. It was EXCLUDED from active deployment to protect passenger safety.\n\n` +
-          `• Train T-110 (Track #${t110?.trackNumber}): Accumulated mileage is ${t110?.mileage.toLocaleString()} km (only 900 km away from the 50,000 km hard ceiling!). Maintenance status is ${t110?.maintenanceStatus}. It is currently held in maintenance holding bays.\n\n` +
-          `Verdict: Disqualified from mainline revenue service until scheduled workshop overhaul sign-off.`,
-        badge: 'CONFIRMED: Safety Filter Enforced',
-        trainId: 'T-102',
-      };
-    }
-
-    // 3. One-Step Look-Ahead inquiry
-    if (q.includes('look-ahead') || q.includes('lookahead') || q.includes('t+1') || q.includes('depletion')) {
-      return {
-        reply: `[CONFIRMATION: ONE-STEP LOOK-AHEAD FEASIBILITY]\n\n` +
-          `• Current Period: ${decision.timePeriod}\n` +
-          `• Downstream Resilience Score: ${decision.lookaheadScore}%\n` +
-          `• Future Reserve Buffer: ${decision.futureReserveMargin} uncommitted healthy train sets\n` +
-          `• Projected Deficit: ${decision.lookaheadProjectedDeficit} sets\n\n` +
-          `Explanation: The algorithm does not greedily consume all available trains in period t. Instead, it reserves at least ${depot.minStandbyBuffer} healthy trains on hot standby to guarantee that unexpected demand spikes or technical breakdowns in period t+1 can be covered seamlessly without dropping below the 90% SLA target.`,
-        badge: 'CONFIRMED: Downstream Margin Verified',
-      };
-    }
-
-    // 4. Demand satisfaction and quota
-    if (q.includes('demand') || q.includes('quota') || q.includes('xgboost') || q.includes('capacity')) {
-      const effectiveCap = Math.round(depot.nominalTrainCapacity * depot.comfortFactor);
-      return {
-        reply: `[CONFIRMATION: PASSENGER DEMAND & INDUCTION QUOTA]\n\n` +
-          `• Forecasted Passenger Flow: ${currentCycle.predictedDemand.toLocaleString()} pax/hr (XGBoost regression model)\n` +
-          `• Effective Train Capacity: ${effectiveCap} pax/train (${depot.nominalTrainCapacity} nominal × ${depot.comfortFactor} comfort factor)\n` +
-          `• Computed Active Quota: ⌈${currentCycle.predictedDemand} / ${effectiveCap}⌉ = ${decision.requiredTrains} train sets\n` +
-          `• Deployed Fleet: ${decision.deployedTrainIds.length} sets active\n` +
-          `• Current Satisfaction Rate: ${currentCycle.satisfactionRate}%\n\n` +
-          `Confirmation: The passenger quota is fully satisfied with 0 unserved passenger clusters.`,
-        badge: 'CONFIRMED: Capacity Calculation Verified',
-      };
-    }
-
-    // 5. OCR Scanner and Reports
-    if (q.includes('scan') || q.includes('ocr') || q.includes('pdf') || q.includes('csv') || q.includes('export')) {
-      return {
-        reply: `[CONFIRMATION: DOCUMENT & REPORT CAPABILITIES]\n\n` +
-          `1. Document Scanner / OCR Ingestion:\n` +
-          `Click "OCR Ingest Report" in the header to upload PDF maintenance shift sheets, CSV logs, or images. The system compares old vs. new odometer and maintenance fields, requiring human-in-the-loop approval before persisting updates to Cloud Firestore.\n\n` +
-          `2. Official PDF Export:\n` +
-          `Go to the "Reports & PDF Export" tab (or click "Export PDF" in the header) to generate and download an official regulatory PDF report with seals, signatures, and look-ahead certificates.\n\n` +
-          `3. Raw CSV Telemetry:\n` +
-          `Click "Download CSV Data" in the Reports tab to download the entire rolling-stock telemetry dataset for external Excel or Python analysis.`,
-        badge: 'CONFIRMED: Operational Feature Active',
-      };
-    }
-
-    // Generic confirmed fallback with live fleet state
-    return {
-      reply: `[CONFIRMATION: LIVE DEPOT TELEMETRY VERIFIED]\n\n` +
-        `• Depot: ${depot.name} (${depot.code})\n` +
-        `• Total Rolling Stock: ${fleet.length} Train Sets\n` +
-        `• Active Deployed: ${decision.deployedTrainIds.length} sets (${decision.deployedTrainIds.join(', ')})\n` +
-        `• Hot Standby Reserve: ${decision.standbyTrainIds.length} sets (${decision.standbyTrainIds.join(', ')})\n` +
-        `• Depot Maintenance Holding: ${decision.maintenanceTrainIds.length} sets (${decision.maintenanceTrainIds.join(', ')})\n` +
-        `• 50k km Watchlist: ${fleet.filter((t) => t.mileage >= 45000).length} trains nearing maintenance threshold\n` +
-        `• Cloud Database: Firestore sync verified\n\n` +
-        `Everything is operating within regulatory safety parameters. What specific doubt or parameter would you like me to confirm?`,
-      badge: 'CONFIRMED: Live Telemetry Sync Verified',
-    };
   };
 
-  const handleSend = (queryText?: string) => {
-    const textToSend = queryText || inputValue;
-    if (!textToSend.trim()) return;
+  useEffect(() => {
+    void checkHealth();
+  }, []);
 
-    const userMessage: ChatMessage = {
-      id: `user-${Date.now()}`,
-      sender: 'user',
-      text: textToSend,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+  useEffect(() => {
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, isPending]);
 
-    setMessages((prev) => [...prev, userMessage]);
-    if (!queryText) setInputValue('');
-    setIsTyping(true);
+  const submitMessage = async (
+    rawText: string,
+    options: { retryUserMessageId?: string } = {},
+  ) => {
+    const text = rawText.trim();
+    if (!text || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setIsPending(true);
 
-    setTimeout(() => {
-      const response = generateConfirmationAnswer(textToSend);
-      const assistantMessage: ChatMessage = {
-        id: `assistant-${Date.now()}`,
+    const userMessage: ChatMessage | undefined = options.retryUserMessageId
+      ? undefined
+      : {
+        id: 'user-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
+        sender: 'user',
+        text,
+        createdAt: timeLabel(new Date()),
+      };
+    const contextHistory = messages
+      .filter((message) => message.id !== options.retryUserMessageId)
+      .map((message) => ({ sender: message.sender, text: message.text, failed: message.failed }));
+    const contextualMessage = buildAgentConversationMessage(contextHistory, text);
+    if (userMessage) setMessages((current) => [...current, userMessage]);
+    setInputValue('');
+
+    try {
+      const response = await sendAgentMessage({
+        message: contextualMessage,
+        sessionId,
+      });
+      const failed = response.status !== 'completed';
+      const forecastRetrievedBeforeFailure = response.status === 'failed' && response.toolResults.some(
+        (result) => result.status === 'SUCCESS' && result.toolId === 'get_available_demand_forecast',
+      );
+      const responseText = failed
+        ? forecastRetrievedBeforeFailure
+          ? 'The forecast data was retrieved successfully, but the AI could not generate its summary. The saved forecast details are shown below.'
+          : response.error
+            ? agentErrorMessage(response.error)
+            : 'The agent reached its response limit. Please try a more focused request.'
+        : response.message;
+      const retryUserMessageId = options.retryUserMessageId ?? userMessage?.id;
+      setMessages((current) => [...current, {
+        id: 'assistant-' + response.requestId,
         sender: 'assistant',
-        text: response.reply,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        confirmationBadge: response.badge,
-        relatedTrainId: response.trainId,
-      };
-
-      setMessages((prev) => [...prev, assistantMessage]);
-      setIsTyping(false);
-    }, 350);
+        text: responseText,
+        createdAt: timeLabel(new Date()),
+        response,
+        failed,
+        retryUserMessageId,
+      }]);
+    } catch (error) {
+      const retryUserMessageId = options.retryUserMessageId ?? userMessage?.id;
+      const errorText = error instanceof AgentApiError
+        ? error.message
+        : 'The local agent request failed. Please try again.';
+      setMessages((current) => [...current, {
+        id: 'assistant-error-' + Date.now().toString(36),
+        sender: 'assistant',
+        text: errorText,
+        createdAt: timeLabel(new Date()),
+        failed: true,
+        retryUserMessageId,
+      }]);
+    } finally {
+      inFlightRef.current = false;
+      setIsPending(false);
+    }
   };
+
+  useEffect(() => {
+    const query = initialQuery?.trim();
+    if (!query) {
+      initialQueryRef.current = null;
+      return;
+    }
+    if (!isOpen || initialQueryRef.current === query) return;
+    initialQueryRef.current = query;
+    void submitMessage(query);
+    onClearInitialQuery?.();
+  }, [initialQuery, isOpen]);
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitMessage(inputValue);
+  };
+
+  const handleClear = () => {
+    if (inFlightRef.current) return;
+    setMessages([]);
+    setInputValue('');
+  };
+
+  const healthLabel = health?.mode === 'GEMINI_LLM'
+    ? 'Local backend ready · Gemini configured'
+    : health?.mode === 'LLM_NOT_CONFIGURED'
+      ? 'Backend online · Gemini key not configured'
+      : health?.mode === 'INVALID_CONFIGURATION'
+        ? 'Backend configuration needs attention'
+        : healthError
+          ? 'Local backend unavailable'
+          : 'Checking local backend…';
 
   return (
     <>
-      {/* Persistent Floating Chatbot Launcher Pill (Visible when chatbot is closed) */}
       {!isOpen && (
         <button
           onClick={onOpen}
-          className="fixed bottom-6 right-6 z-40 flex items-center gap-2.5 px-4 py-3 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-purple-500 text-white shadow-xl shadow-sky-300/50 hover:shadow-2xl hover:scale-105 transition transform cursor-pointer border-2 border-white select-none animate-in fade-in"
-          title="Have a doubt regarding the application? Click to confirm with AI Chatbot"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-white bg-slate-900 px-3.5 py-2.5 text-[13px] font-semibold text-white shadow-lg shadow-slate-400/30 transition hover:bg-blue-900 sm:right-6"
+          title="Open the MetroInductAI local development agent"
         >
-          <div className="relative">
-            <Bot className="h-5 w-5" />
-            <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-white animate-ping"></span>
-            <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-white"></span>
-          </div>
-          <span className="text-xs font-bold tracking-tight">
-            Ask AI Chatbot &bull; Confirm Application Doubts
-          </span>
+          <Bot className="h-5 w-5" />
+          <span>Ask MetroInductAI</span>
         </button>
       )}
 
-      {/* Floating & Dockable Chatbot Window in Pastel Style */}
       {isOpen && (
-        <div
-          className={`fixed z-50 transition-all duration-200 shadow-2xl flex flex-col bg-white border border-sky-200 text-slate-800 ${
-            isExpanded
-              ? 'inset-4 sm:inset-10 rounded-2xl'
-              : 'bottom-4 right-4 sm:bottom-6 sm:right-6 w-[95vw] sm:w-[460px] h-[580px] rounded-2xl'
-          }`}
+        <section
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="metro-agent-title"
+          className="fixed inset-0 z-50 flex flex-col border border-sky-200 bg-slate-50 text-slate-800 shadow-2xl sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(760px,calc(100vh-2.5rem))] sm:w-[min(600px,calc(100vw-2.5rem))] sm:rounded-2xl"
         >
-          {/* Chatbot Window Header */}
-          <div className="p-4 border-b border-sky-100 bg-gradient-to-r from-sky-50 via-purple-50/60 to-white flex items-center justify-between rounded-t-2xl">
-            <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-sky-400 to-indigo-400 text-white flex items-center justify-center shadow-md shadow-sky-200">
+          <header className="flex items-center justify-between gap-3 border-b border-sky-100 bg-white px-4 py-3 sm:rounded-t-2xl sm:px-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-500 text-white shadow-sm">
                 <Bot className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    MetroInduct Operational Confirmation AI
-                  </h3>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-                    Telemetry Grounded
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  Ask any doubt about train mileage, 50k km intervals, or induction algorithms.
+              </span>
+              <div className="min-w-0">
+                <h2 id="metro-agent-title" className="truncate text-sm font-bold text-slate-950">MetroInductAI Agent</h2>
+                <p className="flex items-center gap-1.5 text-[11px] text-slate-500" role="status">
+                  <span className={'h-2 w-2 rounded-full ' + (
+                    health?.mode === 'GEMINI_LLM' ? 'bg-emerald-500' :
+                      health?.mode === 'LLM_NOT_CONFIGURED' ? 'bg-amber-500' : 'bg-slate-400'
+                  )} />
+                  {healthLabel}
                 </p>
               </div>
             </div>
-
-            <div className="flex items-center gap-1 text-slate-400">
+            <div className="flex shrink-0 items-center gap-1">
+              {(healthError || health?.mode === 'INVALID_CONFIGURATION') && (
+                <button
+                  onClick={() => void checkHealth()}
+                  disabled={isCheckingHealth}
+                  aria-label="Check backend health again"
+                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  <RefreshCw className={'h-4 w-4 ' + (isCheckingHealth ? 'animate-spin' : '')} />
+                </button>
+              )}
               <button
-                onClick={() => setIsExpanded(!isExpanded)}
-                className="p-1.5 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
-                title={isExpanded ? 'Restore window size' : 'Expand window'}
+                onClick={handleClear}
+                disabled={isPending || messages.length === 0}
+                aria-label="Clear conversation"
+                title="Clear conversation"
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40"
               >
-                {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                <Trash2 className="h-4 w-4" />
               </button>
-              <button
-                onClick={onClose}
-                className="p-1.5 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
-                title="Close chatbot"
-              >
+              <button onClick={onClose} aria-label="Close assistant" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
                 <X className="h-5 w-5" />
               </button>
             </div>
+          </header>
+
+          <div className="border-b border-amber-100 bg-amber-50/80 px-4 py-2.5 text-[11px] leading-relaxed text-amber-950 sm:px-5">
+            Local development agent. It has no live fleet or Firebase access. Bengaluru station-entry forecasts are not train loads; planning results are illustrative only.
           </div>
 
-          {/* Quick Confirmation Doubt Chips */}
-          <div className="p-2.5 bg-slate-50/80 border-b border-slate-100 overflow-x-auto">
-            <div className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider pl-1">
-                Confirm Doubts:
-              </span>
-              {quickDoubtCategories.map((item, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => handleSend(item.query)}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white hover:bg-sky-50 text-sky-900 border border-sky-200 shadow-xs transition cursor-pointer"
-                >
-                  {item.label}
-                </button>
+          <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-5" aria-live="polite">
+            {messages.length === 0 && (
+              <div className="mx-auto flex min-h-full max-w-lg flex-col justify-center">
+                <div className="mb-5 text-center">
+                  <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+                    <CircleHelp className="h-6 w-6" />
+                  </span>
+                  <h3 className="text-base font-semibold text-slate-900">What would you like to understand?</h3>
+                  <p className="mt-1 text-xs text-slate-500">Questions are sent to the configured local Gemini backend.</p>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {SUGGESTED_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      disabled={isPending}
+                      onClick={() => void submitMessage(prompt)}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-xs leading-relaxed text-slate-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:opacity-50"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-4">
+              {messages.map((message) => (
+                <article key={message.id} className={'flex ' + (message.sender === 'user' ? 'justify-end' : 'justify-start')}>
+                  <div className={'max-w-[95%] sm:max-w-[90%] ' + (message.sender === 'user' ? 'w-fit' : 'w-full')}>
+                    <div className={'rounded-2xl px-3.5 py-3 shadow-sm ' + (
+                      message.sender === 'user'
+                        ? 'rounded-br-sm bg-sky-600 text-white'
+                        : message.failed
+                          ? 'rounded-bl-sm border border-rose-200 bg-rose-50 text-rose-950'
+                          : 'rounded-bl-sm border border-slate-200 bg-white'
+                    )}>
+                      {message.sender === 'user'
+                        ? <div className="whitespace-pre-wrap text-sm leading-relaxed">{message.text}</div>
+                        : <AssistantMessage text={message.text} />}
+                      {message.failed && message.retryUserMessageId && (
+                        <button
+                          onClick={() => {
+                            const original = messages.find((item) => item.id === message.retryUserMessageId);
+                            if (original) void submitMessage(original.text, { retryUserMessageId: original.id });
+                          }}
+                          disabled={isPending}
+                          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" /> Retry
+                        </button>
+                      )}
+                      {message.response?.toolUsed && message.response.toolResults.length > 0 && (
+                        <div className="mt-3 space-y-2">
+                          {message.response.toolResults.map((toolResult, index) => <ToolActivity key={index} result={toolResult} />)}
+                        </div>
+                      )}
+                    </div>
+                    <p className={'mt-1 px-1 text-[10px] text-slate-400 ' + (message.sender === 'user' ? 'text-right' : '')}>
+                      {message.sender === 'user' ? 'You' : 'MetroInductAI Agent'} · {message.createdAt}
+                    </p>
+                  </div>
+                </article>
               ))}
+              {isPending && (
+                <div className="flex items-center gap-2 text-xs text-slate-500" role="status">
+                  <LoaderCircle className="h-4 w-4 animate-spin text-sky-600" /> Waiting for the local agent…
+                </div>
+              )}
+              <div ref={scrollEndRef} />
             </div>
           </div>
 
-          {/* Message Thread */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-            {messages.map((m) => (
-              <div
-                key={m.id}
-                className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}
-              >
-                {/* Confirmation Badge for Assistant Answers */}
-                {m.sender === 'assistant' && m.confirmationBadge && (
-                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold mb-1 shadow-xs">
-                    <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                    <span>{m.confirmationBadge}</span>
-                  </div>
-                )}
-
-                <div
-                  className={`max-w-[88%] rounded-2xl p-3.5 leading-relaxed shadow-xs whitespace-pre-wrap ${
-                    m.sender === 'user'
-                      ? 'bg-sky-500 text-white font-medium rounded-br-xs'
-                      : 'bg-slate-50 border border-slate-200/90 text-slate-800 rounded-bl-xs font-sans'
-                  }`}
-                >
-                  {m.text}
-                </div>
-
-                <span className="text-[10px] text-slate-400 mt-1 px-1">{m.timestamp}</span>
-              </div>
-            ))}
-
-            {isTyping && (
-              <div className="flex items-center gap-2 text-slate-400 text-xs italic bg-slate-50 p-2.5 rounded-xl w-36 border border-slate-200">
-                <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-500" />
-                <span>Confirming state...</span>
-              </div>
+          <footer className="border-t border-slate-200 bg-white p-3 sm:rounded-b-2xl sm:p-4">
+            {health?.mode === 'LLM_NOT_CONFIGURED' && (
+              <p className="mb-2 flex items-start gap-1.5 text-[11px] text-amber-800">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                Configure <code>METROINDUCT_LLM_API_KEY</code> in the backend environment to enable responses.
+              </p>
             )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Chat Input Bar */}
-          <div className="p-3 border-t border-slate-200 bg-white rounded-b-2xl">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSend();
-              }}
-              className="flex items-center gap-2"
-            >
-              <input
-                type="text"
+            {healthError && <p className="mb-2 text-[11px] text-rose-700">{healthError}</p>}
+            <form onSubmit={handleSubmit} className="flex items-end gap-2">
+              <textarea
                 value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                placeholder="Ask any question or doubt regarding the application..."
-                className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-400 focus:bg-white transition"
+                onChange={(event) => setInputValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    if (!isPending && inputValue.trim()) void submitMessage(inputValue);
+                  }
+                }}
+                maxLength={2_000}
+                rows={2}
+                disabled={isPending}
+                aria-label="Message MetroInductAI Agent"
+                placeholder="Ask about the project, a saved forecast, or an illustrative calculation…"
+                className="max-h-32 min-h-[48px] flex-1 resize-y rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm leading-relaxed text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:bg-white disabled:opacity-60"
               />
               <button
                 type="submit"
-                disabled={!inputValue.trim() || isTyping}
-                className="p-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white shadow-xs transition disabled:opacity-40 cursor-pointer"
+                disabled={isPending || !inputValue.trim()}
+                aria-label="Send message"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white shadow-sm transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Send className="h-4 w-4" />
               </button>
             </form>
-          </div>
-        </div>
+            <p className="mt-1.5 text-[10px] text-slate-400">Enter to send · Shift+Enter for a new line · Conversation stays in this browser session</p>
+          </footer>
+        </section>
       )}
     </>
   );

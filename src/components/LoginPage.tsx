@@ -3,7 +3,7 @@ import {
   signInWithPopup,
   User as FirebaseUser,
 } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase';
+import { auth, googleProvider, isFirebaseEmulatorMode } from '../firebase';
 import { UserProfile, UserRole } from '../types';
 import {
   Train,
@@ -18,10 +18,11 @@ import {
 } from 'lucide-react';
 
 interface LoginPageProps {
-  onLoginSuccess: (user: UserProfile) => void;
+  onLoginSuccess: (user: UserProfile, source: 'FIREBASE' | 'DEMO') => void;
+  authError?: string | null;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, authError }) => {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -42,11 +43,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         createdAt: new Date().toISOString(),
       };
 
-      onLoginSuccess(profile);
+      onLoginSuccess(profile, 'FIREBASE');
     } catch (err: any) {
       console.warn('Google sign-in popup notice:', err);
       setErrorMessage(
-        'Google Auth popup completed or blocked by iframe browser policy. You can also use the 1-Click Role Logins below.'
+        'Google sign-in did not complete. Demo profiles remain available for read-only demonstration.'
       );
     } finally {
       setLoading(false);
@@ -64,7 +65,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       firstLogin,
       createdAt: new Date().toISOString(),
     };
-    onLoginSuccess(profile);
+    onLoginSuccess(profile, 'DEMO');
   };
 
   return (
@@ -89,7 +90,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-sky-200 text-sky-800 text-xs font-semibold shadow-xs">
             <ShieldCheck className="h-3.5 w-3.5 text-sky-600" />
-            <span>Secure Cloud Firestore & RBAC Authorization</span>
+            <span>Firebase sign-in · trusted role claims required for depot writes</span>
           </div>
         </div>
 
@@ -104,6 +105,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
           {/* Google Sign-in Button */}
           <div className="space-y-3">
+            {authError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{authError}</div>}
+            {isFirebaseEmulatorMode && (
+              <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+                LOCAL AUTH/FIRESTORE EMULATORS — Google sign-in uses a synthetic emulator account. Demo-role buttons do not authenticate with Firebase.
+              </div>
+            )}
             <button
               onClick={handleGoogleLogin}
               disabled={loading}
@@ -189,7 +196,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           <div className="pt-2 text-center">
             <span className="text-[11px] text-slate-500 flex items-center justify-center gap-1 font-medium">
               <Database className="h-3 w-3 text-emerald-600" />
-              Connected to Cloud Firestore Database Instance
+              {isFirebaseEmulatorMode ? 'Connected only to local Firebase Emulators' : 'Sign-in alone does not grant depot write access'}
             </span>
           </div>
         </div>

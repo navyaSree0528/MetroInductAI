@@ -118,7 +118,7 @@ export const TicketBookingRushModule: React.FC<TicketBookingRushModuleProps> = (
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Determining real-time train rush from Automated Fare Collection (AFC), mobile QR bookings, and station turnstile ticket sales for Period {String(selectedHour).padStart(2, '0')}:00.
+                Illustrative ticket telemetry derived from the selected synthetic demand estimate for Period {String(selectedHour).padStart(2, '0')}:00; this is not a live AFC feed.
               </p>
             </div>
           </div>

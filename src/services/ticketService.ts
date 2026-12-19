@@ -26,8 +26,8 @@ export function computeTicketRushTelemetry(
 ): TicketBookingTelemetry {
   const isPeak = (hour >= 7 && hour <= 10) || (hour >= 17 && hour <= 20);
   
-  // Total tickets booked in this operational window
-  const rawTickets = Math.round(baseDemand * (0.92 + Math.random() * 0.12)) + manualSurgeBonus;
+  // Deterministic demo telemetry derived from the supplied synthetic demand input.
+  const rawTickets = Math.round(baseDemand) + manualSurgeBonus;
   const totalTicketsBookedCurrentHour = Math.max(300, rawTickets);
 
   // Tickets booked per minute velocity

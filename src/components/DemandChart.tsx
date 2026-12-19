@@ -38,6 +38,7 @@ export const DemandChart: React.FC<DemandChartProps> = ({
   const avgSatisfaction = Math.round(
     data.reduce((acc, curr) => acc + curr.satisfactionRate, 0) / data.length
   );
+  const effectiveCapacity = data[selectedHour]?.trainRequirement?.effectivePassengerCapacityPerTrain;
 
   return (
     <div className="rounded-2xl bg-white border border-sky-100 p-5 sm:p-6 shadow-sm shadow-sky-100/50 space-y-6">
@@ -49,11 +50,11 @@ export const DemandChart: React.FC<DemandChartProps> = ({
               <TrendingUp className="h-4 w-4" />
             </div>
             <h3 className="text-lg font-bold text-slate-800 tracking-tight">
-              24-Hour Passenger Demand vs. Train Induction Cycles
+              24-Hour Passenger demand vs. Train Induction Cycles
             </h3>
           </div>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            XGBoost passenger demand forecasting paired with Service Agent active induction quota and Fleet Agent capacity.
+            
           </p>
         </div>
 
@@ -97,7 +98,7 @@ export const DemandChart: React.FC<DemandChartProps> = ({
         <div className="p-3.5 rounded-xl bg-sky-50/60 border border-sky-100">
           <div className="flex items-center gap-1.5 text-xs text-sky-800 mb-1 font-medium">
             <Users className="h-3.5 w-3.5 text-sky-600" />
-            <span>Peak Demand</span>
+            <span>Peak demand</span>
           </div>
           <div className="text-lg sm:text-xl font-bold text-slate-800 font-mono">
             {peakDemand.toLocaleString()} <span className="text-xs font-normal text-slate-500 font-sans">pax/hr</span>
@@ -117,7 +118,7 @@ export const DemandChart: React.FC<DemandChartProps> = ({
         <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-100">
           <div className="flex items-center gap-1.5 text-xs text-amber-800 mb-1 font-medium">
             <Zap className="h-3.5 w-3.5 text-amber-600" />
-            <span>Avg Demand Met</span>
+            <span>Avg demand Met</span>
           </div>
           <div className="text-lg sm:text-xl font-bold text-amber-800 font-mono">
             {avgSatisfaction}% <span className="text-xs font-normal text-slate-500 font-sans">capacity ratio</span>
@@ -143,16 +144,20 @@ export const DemandChart: React.FC<DemandChartProps> = ({
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={filteredData}
-            onClick={(state: any) => {
-              if (state && state.activePayload && state.activePayload.length > 0) {
-                const hour = state.activePayload[0].payload.hour;
-                onSelectHour(hour);
+            onClick={(state) => {
+              // Recharts 3 reports the clicked category as activeLabel. The
+              // older activePayload shape is no longer part of its click type.
+              const selectedCycle = filteredData.find(
+                (cycle) => cycle.timeLabel === state.activeLabel
+              );
+              if (selectedCycle && Number.isInteger(selectedCycle.hour)) {
+                onSelectHour(selectedCycle.hour);
               }
             }}
             margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
           >
             <defs>
-              <linearGradient id="pastelDemandGrad" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id="pasteldemandGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.35} />
                 <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.02} />
               </linearGradient>
@@ -172,7 +177,7 @@ export const DemandChart: React.FC<DemandChartProps> = ({
               tickLine={{ stroke: '#e2e8f0' }}
             />
 
-            {/* Left Y Axis: Passenger Demand */}
+            {/* Left Y Axis: Passenger demand */}
             <YAxis
               yAxisId="left"
               stroke="#cbd5e1"
@@ -215,11 +220,11 @@ export const DemandChart: React.FC<DemandChartProps> = ({
 
                       <div className="space-y-1.5">
                         <div className="flex justify-between text-sky-700 font-medium">
-                          <span>Predicted Demand:</span>
+                          <span>Predicted demand:</span>
                           <span className="font-bold font-mono">{d.predictedDemand.toLocaleString()} pax</span>
                         </div>
                         <div className="flex justify-between text-indigo-700 font-medium">
-                          <span>Actual Demand:</span>
+                          <span>Synthetic Reference:</span>
                           <span className="font-bold font-mono">{d.actualDemand.toLocaleString()} pax</span>
                         </div>
                         <div className="flex justify-between text-amber-700 font-medium pt-1 border-t border-slate-100">
@@ -241,11 +246,11 @@ export const DemandChart: React.FC<DemandChartProps> = ({
                       </div>
 
                       <div className="pt-1.5 border-t border-slate-100 flex justify-between text-slate-700 font-semibold">
-                        <span>Demand Met:</span>
+                        <span>demand Met:</span>
                         <span className="text-emerald-600 font-bold">{d.satisfactionRate}%</span>
                       </div>
                       <div className="text-[10px] text-slate-400 italic text-center pt-1">
-                        Click period to sync induction dispatch view
+                        Click a period to inspect the simulated allocation view
                       </div>
                     </div>
                   );
@@ -259,24 +264,24 @@ export const DemandChart: React.FC<DemandChartProps> = ({
               iconType="circle"
             />
 
-            {/* Demand Area with pastel sky blue */}
+            {/* demand Area with pastel sky blue */}
             <Area
               yAxisId="left"
               type="monotone"
               dataKey="predictedDemand"
-              name="Predicted Demand (Pax)"
+              name="Predicted demand (Pax)"
               stroke="#0284c7"
               strokeWidth={2.5}
               fillOpacity={1}
-              fill="url(#pastelDemandGrad)"
+              fill="url(#pasteldemandGrad)"
             />
 
-            {/* Actual Demand Line */}
+            {/* Synthetic reference line, not measured actual demand. */}
             <Line
               yAxisId="left"
               type="monotone"
               dataKey="actualDemand"
-              name="Actual Demand (Pax)"
+              name="Synthetic Reference (Pax)"
               stroke="#6366f1"
               strokeWidth={2}
               strokeDasharray="4 4"
@@ -294,7 +299,7 @@ export const DemandChart: React.FC<DemandChartProps> = ({
               dot={{ r: 3, fill: '#f59e0b' }}
             />
 
-            {/* Deployed Trains Bar in pastel mint */}
+            {/* eeployed Trains Bar in pastel mint */}
             <Bar
               yAxisId="right"
               dataKey="deployedTrains"
@@ -311,10 +316,10 @@ export const DemandChart: React.FC<DemandChartProps> = ({
       <div className="flex flex-wrap items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
         <div className="flex items-center gap-2">
           <AlertCircle className="h-3.5 w-3.5 text-sky-600" />
-          <span>Interactive timeline: Click any period bar on the chart to inspect and sync AI Train Induction dispatch.</span>
+          <span>Interactive timeline: select a period to inspect the simulated train allocation.</span>
         </div>
         <div>
-          Effective Capacity: <span className="text-slate-800 font-semibold">850 pax/train</span> (85% comfort load factor)
+          Effective Capacity: <span className="text-slate-800 font-semibold">{effectiveCapacity ?? 'configured'} pax/train</span>
         </div>
       </div>
     </div>

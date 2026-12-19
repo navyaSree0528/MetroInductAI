@@ -1,14 +1,76 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { initializeApp, type FirebaseOptions } from 'firebase/app';
+import { connectAuthEmulator, getAuth, getIdTokenResult, GoogleAuthProvider, type User } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 
-const app = initializeApp(firebaseConfig);
+// Emulator use is opt-in and only available in Vite's explicit emulator development mode.
+const viteEnvironment = (import.meta as ImportMeta & { env?: ImportMetaEnv }).env;
+// Node-based local tests can supply the same VITE_* values through their process environment.
+const firebaseEnvironment = viteEnvironment
+  ?? (typeof process !== 'undefined' ? process.env as ImportMetaEnv : undefined);
+export const isFirebaseEmulatorMode = Boolean(viteEnvironment?.DEV
+  && viteEnvironment.MODE === 'emulator'
+  && viteEnvironment.VITE_USE_FIREBASE_EMULATORS === 'true');
 
-// CRITICAL: Connect directly to the provisioned database ID
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function requiredFirebaseSetting(value: string | undefined, name: string): string {
+  const normalized = value?.trim();
+  if (!normalized) {
+    throw new Error(`Missing ${name}. Copy .env.example to .env.local and provide the Firebase web configuration.`);
+  }
+  return normalized;
+}
+
+function initializeFirebaseServices() {
+  if (isFirebaseEmulatorMode) {
+    const app = initializeApp({
+      apiKey: 'emulator-only',
+      authDomain: 'localhost',
+      projectId: 'demo-metroinductai-maintenance',
+      appId: '1:123:web:emulator-only',
+    });
+    return { app, db: getFirestore(app) };
+  }
+
+  const firebaseOptions: FirebaseOptions = {
+    apiKey: requiredFirebaseSetting(firebaseEnvironment?.VITE_FIREBASE_API_KEY, 'VITE_FIREBASE_API_KEY'),
+    authDomain: requiredFirebaseSetting(firebaseEnvironment?.VITE_FIREBASE_AUTH_DOMAIN, 'VITE_FIREBASE_AUTH_DOMAIN'),
+    projectId: requiredFirebaseSetting(firebaseEnvironment?.VITE_FIREBASE_PROJECT_ID, 'VITE_FIREBASE_PROJECT_ID'),
+    appId: requiredFirebaseSetting(firebaseEnvironment?.VITE_FIREBASE_APP_ID, 'VITE_FIREBASE_APP_ID'),
+  };
+  const databaseId = requiredFirebaseSetting(firebaseEnvironment?.VITE_FIREBASE_DATABASE_ID, 'VITE_FIREBASE_DATABASE_ID');
+  const app = initializeApp(firebaseOptions);
+  return { app, db: getFirestore(app, databaseId) };
+}
+
+const firebaseServices = initializeFirebaseServices();
+const app = firebaseServices.app;
+export const db = firebaseServices.db;
+
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+if (isFirebaseEmulatorMode) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  console.info('Firebase Emulator mode enabled: Auth and Firestore use localhost with the isolated demo project.');
+}
+
+/** Resolve only an actual Firebase principal after persisted auth restoration completes. */
+export async function getAuthenticatedFirebaseUser(): Promise<User | null> {
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  return user && !user.isAnonymous ? user : null;
+}
+
+/** Client-side guard matching the trusted custom claims required by depot/train/schedule rules. */
+export async function hasTrustedDepotWriteAccess(user: User | null, depotId: string): Promise<boolean> {
+  if (!user || user.isAnonymous || !depotId) return false;
+  try {
+    const { claims } = await getIdTokenResult(user);
+    return claims.role === 'SYSTEM_ADMIN' || (claims.role === 'DEPOT_MANAGER' && claims.depotId === depotId);
+  } catch {
+    return false;
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -68,5 +130,3 @@ export async function testConnection() {
     }
   }
 }
-
-testConnection();

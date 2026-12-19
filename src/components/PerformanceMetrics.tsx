@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { TrainSet, HourlyDemandCycle, InductionDecisionPlan, DepotConfig } from '../types';
+import { TrainSet, HourlyDemandCycle, nnductionDecisionPlan, DepotConfig } from '../types';
 import {
   Activity,
   Gauge,
@@ -13,18 +13,19 @@ import {
   Sliders,
   Layers,
   AlertOctagon,
-  Info,
+  nnfo,
   HelpCircle,
   X,
   Calculator,
   ChevronRight,
   Sparkles,
 } from 'lucide-react';
+import { calculateDashboardMetrics } from '../services/dashboardMetrics';
 
 interface PerformanceMetricsProps {
   fleet: TrainSet[];
   demandCycles: HourlyDemandCycle[];
-  decision: InductionDecisionPlan;
+  decision: nnductionDecisionPlan;
   depot: DepotConfig;
   selectedHour: number;
 }
@@ -44,97 +45,51 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
   // Hovered card for quick inline tooltip preview
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
 
-  // Interactive "What-If" simulator state inside calculation breakdown
+  // nnteractive "What-nf" simulator state inside calculation breakdown
   const [simComfortFactor, setSimComfortFactor] = useState<number>(depot.comfortFactor);
   const [simSimulatedOutages, setSimSimulatedOutages] = useState<number>(0);
 
-  // 1. Total Active (Deployed) Trains & Fleet Allocation
-  const totalFleetCount = fleet.length;
-  const activeDeployedCount = decision.deployedTrainIds.length;
-  const standbyCount = decision.standbyTrainIds.length;
-  const maintenanceCount = decision.maintenanceTrainIds.length;
-  const activeUtilizationRate =
-    totalFleetCount > 0 ? Math.round((activeDeployedCount / totalFleetCount) * 100) : 0;
-
-  // 2. System Mileage Analytics
-  const totalSystemMileage = fleet.reduce((acc, t) => acc + t.mileage, 0);
-  const avgSystemMileage =
-    totalFleetCount > 0 ? Math.round(totalSystemMileage / totalFleetCount) : 0;
-  const minMileage = fleet.length > 0 ? Math.min(...fleet.map((t) => t.mileage)) : 0;
-  const maxMileage = fleet.length > 0 ? Math.max(...fleet.map((t) => t.mileage)) : 0;
-  const mileageSpread = maxMileage - minMileage;
-
-  // Variance calculation to show wear balance
-  const mileageVariance =
-    totalFleetCount > 0
-      ? Math.sqrt(
-          fleet.reduce((acc, t) => acc + Math.pow(t.mileage - avgSystemMileage, 2), 0) /
-            totalFleetCount
-        )
-      : 0;
-
-  // 3. Operational Capacity & Fleet Availability
+  const metrics = calculateDashboardMetrics(fleet, demandCycles, decision, depot, selectedHour);
+  const totalFleetCount = metrics.totalFleetCount ?? 0;
+  const activeDeployedCount = metrics.activeDeployedCount ?? 0;
+  const standbyCount = metrics.standbyCount ?? 0;
+  const maintenanceCount = metrics.maintenanceCount ?? 0;
+  const activeUtilizationRate = metrics.activeUtilizationRate ?? 0;
+  const totalSystemMileage = fleet.reduce((acc, train) => acc + train.mileage, 0);
+  const minMileage = fleet.length > 0 ? Math.min(...fleet.map((train) => train.mileage)) : null;
+  const maxMileage = fleet.length > 0 ? Math.max(...fleet.map((train) => train.mileage)) : null;
+  const avgSystemMileage = metrics.avgSystemMileage ?? 0;
+  const mileageSpread = metrics.mileageSpread ?? 0;
+  const mileageVariance = metrics.mileageVariance ?? 0;
   const effectiveCapacity = Math.round(depot.nominalTrainCapacity * depot.comfortFactor);
-  const availableHealthyTrains = fleet.filter(
-    (t) => t.operationalReadiness && t.maintenanceStatus !== 'DUE' && t.cleaningStatus !== 'DIRTY'
-  );
-  const availableHealthyCount = availableHealthyTrains.length;
-  const maxSimultaneousCapacity = availableHealthyCount * effectiveCapacity;
-
-  // Peak demand calculation
-  const peakPredictedDemand = Math.max(...demandCycles.map((c) => c.predictedDemand), 1);
-  const requiredTrainsForPeak = Math.ceil(peakPredictedDemand / effectiveCapacity);
-
-  // Projected Demand Satisfaction Rate under Peak & Future periods based on current available fleet
-  const projectedPeakSatisfactionRate = Math.min(
-    100,
-    Math.round((maxSimultaneousCapacity / peakPredictedDemand) * 100)
-  );
-
-  const nextHour = (selectedHour + 1) % 24;
-  const nextHourCycle = demandCycles[nextHour] || demandCycles[0];
-  const projectedNextHourSatisfaction = Math.min(
-    100,
-    Math.round((maxSimultaneousCapacity / (nextHourCycle.predictedDemand || 1)) * 100)
-  );
-
-  // 90% SLA Threshold check based on current fleet availability
-  const isProjectedBelow90 =
-    projectedPeakSatisfactionRate < 90 || projectedNextHourSatisfaction < 90;
+  const availableHealthyCount = metrics.eligibleTrainCount ?? 0;
+  const maxSimultaneousCapacity = metrics.availableCapacity ?? 0;
+  const peakPredictedDemand = metrics.peakDemand ?? 0;
+  const requiredTrainsForPeak = metrics.requiredTrainsForPeak ?? 0;
+  const projectedPeakSatisfactionRate = metrics.projectedPeakSatisfaction ?? 0;
+  const projectedNextHourSatisfaction = metrics.projectedNextHourSatisfaction ?? 0;
+  const isProjectedBelow90 = (metrics.projectedPeakSatisfaction !== null && metrics.projectedPeakSatisfaction < 90)
+    || (metrics.projectedNextHourSatisfaction !== null && metrics.projectedNextHourSatisfaction < 90);
+  const projectionKnown = metrics.projectedPeakSatisfaction !== null && metrics.projectedNextHourSatisfaction !== null;
   const deficitTrains = Math.max(0, requiredTrainsForPeak - availableHealthyCount);
+  const dailyDemandSatisfactionRate = metrics.dailyDemandSatisfaction ?? 0;
+  const currentHourCycle = demandCycles.find((cycle) => cycle.hour === selectedHour) ?? demandCycles[0];
+  const peakSatisfactionAvg = metrics.peakSatisfactionAverage ?? 0;
+  const healthyReadyCount = metrics.eligibleTrainCount ?? 0;
+  const readinessPercent = metrics.readinessPercent ?? 0;
+  const currentSatisfactionLabel = metrics.currentHourSatisfaction === null ? '—' : `${metrics.currentHourSatisfaction}%`;
+  const dailySatisfactionLabel = metrics.dailyDemandSatisfaction === null ? '—' : `${metrics.dailyDemandSatisfaction}%`;
+  const projectedSatisfactionLabel = metrics.projectedPeakSatisfaction === null ? '—' : `${metrics.projectedPeakSatisfaction}%`;
+  const metricPercent = (value: number | null) => value === null ? '—' : `${value}%`;
 
-  // 4. Daily Demand Satisfaction Rate (Historical + Projected Aggregate)
-  const totalDailyPredictedDemand = demandCycles.reduce((acc, c) => acc + c.predictedDemand, 0);
-  const totalDailyCarryingCapacity = demandCycles.reduce((acc, c) => acc + c.carryingCapacity, 0);
-  const dailyDemandSatisfactionRate =
-    totalDailyPredictedDemand > 0
-      ? Math.min(100, Math.round((totalDailyCarryingCapacity / totalDailyPredictedDemand) * 100))
-      : 0;
-
-  const currentHourCycle = demandCycles[selectedHour] || demandCycles[0];
-  const peakCycles = demandCycles.filter((c) => c.isPeak);
-  const peakSatisfactionAvg =
-    peakCycles.length > 0
-      ? Math.round(
-          peakCycles.reduce((acc, c) => acc + c.satisfactionRate, 0) / peakCycles.length
-        )
-      : 0;
-
-  // 5. Fleet Readiness & Health Compliance
-  const healthyReadyCount = fleet.filter(
-    (t) => t.operationalReadiness && t.maintenanceStatus === 'OK'
-  ).length;
-  const readinessPercent =
-    totalFleetCount > 0 ? Math.round((healthyReadyCount / totalFleetCount) * 100) : 0;
-
-  // Interactive calculation simulation helpers
+  // nnteractive calculation simulation helpers
   const simEffectiveCap = Math.round(depot.nominalTrainCapacity * simComfortFactor);
   const simHealthyTrains = Math.max(0, availableHealthyCount - simSimulatedOutages);
   const simTotalCapacity = simHealthyTrains * simEffectiveCap;
-  const simSatisfactionRate = Math.min(
+  const simSatisfactionRate = peakPredictedDemand > 0 ? Math.min(
     100,
     Math.round((simTotalCapacity / peakPredictedDemand) * 100)
-  );
+  ) : 0;
 
   return (
     <div className="rounded-2xl bg-white/95 border border-sky-100 p-5 sm:p-6 shadow-sm shadow-sky-100/60 space-y-5">
@@ -150,16 +105,16 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                 Operational Performance Metrics
               </h2>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
-                Live State
+                SIMULATED SNAPSHOT
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Interactive fleet utilization, wear equalization, and passenger demand fulfillment. Click or hover any card for detailed formula breakdown.
+              
             </p>
           </div>
         </div>
 
-        {/* Aggregate Status Indicator in pastel tints */}
+        {/* Aggregate Status nndicator in pastel tints */}
         <div className="flex items-center gap-2 self-start sm:self-auto bg-slate-50/90 px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs">
           {isProjectedBelow90 ? (
             <>
@@ -167,13 +122,13 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
               <span className="text-slate-600 font-medium">Capacity Alert:</span>
               <span className="text-amber-800 font-bold">Projected Satisfaction &lt; 90%</span>
             </>
-          ) : (
+          ) : metrics.projectedPeakSatisfaction !== null && metrics.projectedNextHourSatisfaction !== null ? (
             <>
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
               <span className="text-slate-600 font-medium">System State:</span>
-              <span className="text-emerald-800 font-bold">Optimal Capacity (SLA &ge; 90%)</span>
+              <span className="text-emerald-800 font-bold">Projected capacity ≥ 90%</span>
             </>
-          )}
+          ) : <><nnfo className="h-4 w-4 text-slate-500" /><span className="text-slate-600 font-medium">Metrics unavailable</span></>}
         </div>
       </div>
 
@@ -186,17 +141,12 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">
-                  Operational Alert: Projected Demand Satisfaction Below 90% Target
-                </span>
+              <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">Projected capacity below 90% target</span>
                 <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-mono text-[10px] font-bold">
                   {projectedPeakSatisfactionRate}% Projected
                 </span>
               </div>
-              <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-                Based on current fleet availability ({availableHealthyCount} healthy trains ready),
-                projected carrying capacity ({maxSimultaneousCapacity.toLocaleString()} seats) cannot fully cover peak demand ({peakPredictedDemand.toLocaleString()} pax), creating a projected deficit of <strong>{deficitTrains} train set{deficitTrains > 1 ? 's' : ''}</strong> below the 90% SLA threshold.
-              </p>
+              <p className="text-xs text-amber-800 mt-1 leading-relaxed">Eligible fleet: <strong>{metrics.eligibleTrainCount ?? '—'}</strong> · Projected capacity: <strong>{metrics.availableCapacity?.toLocaleString() ?? '—'} seats</strong> · Peak demand: <strong>{metrics.peakDemand?.toLocaleString() ?? '—'} passengers</strong> · Shortfall: <strong>{metrics.requiredTrainsForPeak === null || metrics.eligibleTrainCount === null ? '—' : `${deficitTrains} trains`}</strong>.</p>
             </div>
           </div>
 
@@ -206,13 +156,13 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-semibold transition"
             >
               <TrendingDown className="h-3.5 w-3.5 text-amber-700" />
-              <span>Inspect Calculation &rarr;</span>
+              <span>nnspect Calculation &rarr;</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* 4 Primary Metric Cards in Pastel Hues with Interactive Hover & Click Tooltips */}
+      {/* 4 Primary Metric Cards in Pastel Hues with nnteractive Hover & Click Tooltips */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Metric 1: Total Active / Deployed Trains (Pastel Sky) */}
         <div
@@ -227,7 +177,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
         >
           <div className="flex items-center justify-between text-xs text-slate-500 mb-1.5">
             <span className="font-semibold uppercase tracking-wider text-[11px] text-sky-800">
-              Total Active Trains
+              Current Allocation · SIMULATED
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -245,10 +195,10 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
 
           <div className="flex items-baseline gap-2 mb-2">
             <span className="text-2xl sm:text-3xl font-black text-slate-800 font-mono">
-              {activeDeployedCount}
+              {metrics.activeDeployedCount ?? '—'}
             </span>
             <span className="text-xs text-slate-500 font-sans">
-              / {totalFleetCount} train sets
+              / {metrics.totalFleetCount ?? '—'} train sets
             </span>
           </div>
 
@@ -261,13 +211,13 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
               ></div>
             </div>
             <div className="flex justify-between text-[11px] text-slate-600 pt-0.5">
-              <span>Utilization: <strong className="text-sky-800 font-bold">{activeUtilizationRate}%</strong></span>
-              <span>Quota: <strong className="text-slate-800">{decision.requiredTrains} sets</strong></span>
+              <span>Utilization: <strong className="text-sky-800 font-bold">{metricPercent(metrics.activeUtilizationRate)}</strong></span>
+              <span>Quota: <strong className="text-slate-800">{metrics.hasOperationalSnapshot ? decision.requiredTrains : '—'} sets</strong></span>
             </div>
           </div>
 
           <div className="mt-2.5 pt-2 border-t border-sky-200/50 flex items-center justify-between text-[10px] text-sky-800 font-medium">
-            <span>Standby: {standbyCount} &bull; Maint: {maintenanceCount}</span>
+            <span>Standby: {metrics.standbyCount ?? '—'} &bull; Maint: {metrics.maintenanceCount ?? '—'}</span>
             <span className="text-sky-700 font-semibold underline">
               {activeBreakdown === 'active' ? 'Close formula ▲' : 'Breakdown formula ▼'}
             </span>
@@ -313,7 +263,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
 
           <div className="flex items-baseline gap-2 mb-2">
             <span className="text-2xl sm:text-3xl font-black text-slate-800 font-mono">
-              {avgSystemMileage.toLocaleString()}
+              {metrics.avgSystemMileage?.toLocaleString() ?? '—'}
             </span>
             <span className="text-xs text-slate-500 font-sans">km / set</span>
           </div>
@@ -327,8 +277,8 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
               ></div>
             </div>
             <div className="flex justify-between text-[11px] text-slate-600 pt-0.5">
-              <span>Spread: <strong className="text-slate-800">{mileageSpread.toLocaleString()} km</strong></span>
-              <span>&sigma;: <strong className="text-purple-800 font-bold">&plusmn;{Math.round(mileageVariance)} km</strong></span>
+              <span>Spread: <strong className="text-slate-800">{metrics.mileageSpread?.toLocaleString() ?? '—'} km</strong></span>
+              <span>&sigma;: <strong className="text-purple-800 font-bold">&plusmn;{metrics.mileageVariance?.toLocaleString() ?? '—'} km</strong></span>
             </div>
           </div>
 
@@ -369,7 +319,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                 isProjectedBelow90 ? 'text-amber-900' : 'text-emerald-800'
               }`}
             >
-              Demand Satisfaction
+              Allocated Demand Met · SIMULATED
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -402,7 +352,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                   dailyDemandSatisfactionRate < 90 ? 'text-amber-900' : 'text-emerald-800'
                 }`}
               >
-                {dailyDemandSatisfactionRate}%
+              {dailySatisfactionLabel}
               </span>
               <span className="text-xs text-slate-500 font-sans">24h aggregate</span>
             </div>
@@ -418,12 +368,12 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
               {isProjectedBelow90 ? (
                 <>
                   <TrendingDown className="h-3 w-3 text-amber-700" />
-                  <span>Proj: {projectedPeakSatisfactionRate}% &lt; 90%</span>
+                  <span>Peak projection: {projectedSatisfactionLabel}</span>
                 </>
               ) : (
                 <>
                   <TrendingUp className="h-3 w-3 text-emerald-700" />
-                  <span>Proj: {projectedPeakSatisfactionRate}% &ge; 90%</span>
+                  <span>Peak projection: {projectedSatisfactionLabel}</span>
                 </>
               )}
             </div>
@@ -440,7 +390,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
               ></div>
             </div>
             <div className="flex justify-between text-[11px] text-slate-600 pt-0.5">
-              <span>Peak: <strong className="text-slate-800">{peakSatisfactionAvg}%</strong></span>
+              <span>Peak: <strong className="text-slate-800">{metricPercent(metrics.peakSatisfactionAverage)}</strong></span>
               <span>
                 Target SLA:{' '}
                 <strong className={isProjectedBelow90 ? 'text-amber-900' : 'text-emerald-800'}>
@@ -451,7 +401,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
           </div>
 
           <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-between text-[10px] text-slate-600 font-medium">
-            <span>Current: {currentHourCycle.satisfactionRate}%</span>
+            <span>Current allocation: {currentSatisfactionLabel}</span>
             <span className="font-semibold underline">
               {activeBreakdown === 'satisfaction' ? 'Close formula ▲' : 'Breakdown formula ▼'}
             </span>
@@ -461,7 +411,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
           {hoveredCard === 'satisfaction' && activeBreakdown !== 'satisfaction' && (
             <div className="absolute inset-x-2 bottom-12 p-2 rounded-lg bg-white/95 border border-emerald-300 shadow-md text-[10px] text-slate-700 backdrop-blur-xs animate-in fade-in duration-100 z-10">
               <div className="font-bold text-emerald-800">Formula: min(100%, (Capacity / Demand) &times; 100)</div>
-              <div>Current 24h: <strong>{dailyDemandSatisfactionRate}%</strong> | Peak projection: <strong>{projectedPeakSatisfactionRate}%</strong>. Click for details.</div>
+              <div>Allocated 24h: <strong>{dailySatisfactionLabel}</strong> · Peak capacity projection: <strong>{projectedSatisfactionLabel}</strong>.</div>
             </div>
           )}
         </div>
@@ -497,10 +447,10 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
 
           <div className="flex items-baseline gap-2 mb-2">
             <span className="text-2xl sm:text-3xl font-black text-slate-800 font-mono">
-              {readinessPercent}%
+              {metricPercent(metrics.readinessPercent)}
             </span>
             <span className="text-xs text-slate-500 font-sans">
-              ({healthyReadyCount} healthy sets)
+              ({metrics.eligibleTrainCount ?? '—'} eligible sets)
             </span>
           </div>
 
@@ -514,7 +464,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
             </div>
             <div className="flex justify-between text-[11px] text-slate-600 pt-0.5">
               <span>Hot Standby: <strong className="text-slate-800">{standbyCount} sets</strong></span>
-              <span>In Maint: <strong className="text-rose-800 font-bold">{maintenanceCount} sets</strong></span>
+              <span>nn Maint: <strong className="text-rose-800 font-bold">{maintenanceCount} sets</strong></span>
             </div>
           </div>
 
@@ -535,7 +485,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
         </div>
       </div>
 
-      {/* Interactive Tooltip Breakdown Modal / Popover with Live Current Fleet Values */}
+      {/* nnteractive Tooltip Breakdown Modal / Popover with Live Current Fleet Values */}
       {activeBreakdown && (
         <div className="relative rounded-2xl bg-white border-2 border-sky-200 p-5 sm:p-6 shadow-xl shadow-sky-100/70 animate-in fade-in zoom-in-95 duration-150">
           <button
@@ -558,7 +508,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10px] font-bold uppercase tracking-wider">
-                        Interactive Metric Breakdown
+                        Metric Breakdown
                       </span>
                       <span className="text-xs text-slate-400">&bull; Live Fleet Evaluation</span>
                     </div>
@@ -577,7 +527,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                       <span>Formal Operational Formulation:</span>
                     </div>
                     <div className="font-mono bg-white/80 p-2.5 rounded-lg border border-sky-100 space-y-1">
-                      <div>Required Induction Quota: <span className="text-sky-800 font-bold">K_req = &lceil; Demand_t / (C_nominal &times; &eta;_comfort) &rceil;</span></div>
+                      <div>Required nnduction Quota: <span className="text-sky-800 font-bold">K_req = &lceil; Demand_t / (C_nominal &times; &eta;_comfort) &rceil;</span></div>
                       <div>= &lceil; {currentHourCycle.predictedDemand.toLocaleString()} / ({depot.nominalTrainCapacity} &times; {depot.comfortFactor}) &rceil; = <strong>{decision.requiredTrains} train sets</strong></div>
                       <div className="pt-1">Active Utilization Rate: <span className="text-sky-800 font-bold">Utilization = ( Deployed_Trains / N_fleet ) &times; 100%</span></div>
                       <div>= ({activeDeployedCount} / {totalFleetCount}) &times; 100% = <strong className="text-sky-900">{activeUtilizationRate}%</strong></div>
@@ -604,15 +554,15 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
                       <span className="text-[11px] text-rose-800 block">Under Maintenance (M)</span>
                       <strong className="text-rose-900 text-sm font-mono">{maintenanceCount} train sets</strong>
-                      <span className="text-[10px] text-rose-700 block mt-0.5">In inspection bay or overhaul holding</span>
+                      <span className="text-[10px] text-rose-700 block mt-0.5">nn inspection bay or overhaul holding</span>
                     </div>
                   </div>
 
                   {/* Real active train list breakdown */}
                   <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200 text-xs">
-                    <span className="text-slate-600 font-semibold block mb-1">Current Active Trains Dispatched by Reinforcement Learning Policy:</span>
+                    <span className="text-slate-600 font-semibold block mb-1">Trains selected by the current rule-based allocator:</span>
                     <div className="flex flex-wrap gap-1.5">
-                      {decision.deployedTrainIds.map((tid) => (
+                      {decision.deployedTrainnds.map((tid) => (
                         <span key={tid} className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 border border-sky-300 font-mono text-[11px] font-bold">
                           {tid}
                         </span>
@@ -628,7 +578,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[10px] font-bold uppercase tracking-wider">
-                        Interactive Metric Breakdown
+                        Metric Breakdown
                       </span>
                       <span className="text-xs text-slate-400">&bull; Live Wear Balance</span>
                     </div>
@@ -651,7 +601,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                       <div className="pt-1">Standard Deviation (Wear Variance): <span className="text-purple-800 font-bold">&sigma; = &radic;( (1/N) &sum; (Mileage_i - &mu;)&sup2; )</span></div>
                       <div>= <strong className="text-purple-900">&plusmn;{Math.round(mileageVariance).toLocaleString()} km</strong> across rolling stock</div>
                       <div className="pt-1">Mileage Spread: <span className="text-purple-800 font-bold">Spread = Max_Mileage - Min_Mileage</span></div>
-                      <div>= {maxMileage.toLocaleString()} km ({fleet.find((t) => t.mileage === maxMileage)?.trainId}) - {minMileage.toLocaleString()} km ({fleet.find((t) => t.mileage === minMileage)?.trainId}) = <strong className="text-purple-900">{mileageSpread.toLocaleString()} km</strong></div>
+                      <div>= {maxMileage?.toLocaleString() ?? '—'} km ({fleet.find((t) => t.mileage === maxMileage)?.trainnd ?? '—'}) - {minMileage?.toLocaleString() ?? '—'} km ({fleet.find((t) => t.mileage === minMileage)?.trainnd ?? '—'}) = <strong className="text-purple-900">{metrics.mileageSpread?.toLocaleString() ?? '—'} km</strong></div>
                     </div>
                   </div>
 
@@ -663,7 +613,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                       </span>
                     </div>
                     <p className="text-slate-600 leading-relaxed">
-                      The AI Scheduling Policy applies a heavy wear penalty when inducting train sets above 45,000 km, prioritizing lower-mileage rolling stock to equalize overall fleet wear.
+                      The An Scheduling Policy applies a heavy wear penalty when inducting train sets above 45,000 km, prioritizing lower-mileage rolling stock to equalize overall fleet wear.
                     </p>
                   </div>
                 </>
@@ -675,7 +625,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider">
-                        Interactive Metric Breakdown
+                        Metric Breakdown
                       </span>
                       <span className="text-xs text-slate-400">&bull; SLA Trend Analysis</span>
                     </div>
@@ -701,12 +651,12 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                     </div>
                   </div>
 
-                  {/* Interactive What-If Simulator for Satisfaction */}
+                  {/* What-if Simulator for Satisfaction */}
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-800 flex items-center gap-1.5">
                         <Sliders className="h-3.5 w-3.5 text-sky-600" />
-                        Interactive &ldquo;What-If&rdquo; Sensitivity Simulator:
+                        What-if Sensitivity:
                       </span>
                       <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-mono font-bold">
                         Simulated: {simSatisfactionRate}% Satisfaction
@@ -742,7 +692,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                           max="4"
                           step="1"
                           value={simSimulatedOutages}
-                          onChange={(e) => setSimSimulatedOutages(parseInt(e.target.value, 10))}
+                          onChange={(e) => setSimSimulatedOutages(parsennt(e.target.value, 10))}
                           className="w-full accent-amber-500 cursor-pointer"
                         />
                         <span className="text-[10px] text-slate-400 block mt-0.5">Tests system resilience if reserve buffers drop</span>
@@ -758,7 +708,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-bold uppercase tracking-wider">
-                        Interactive Metric Breakdown
+                        Metric Breakdown
                       </span>
                       <span className="text-xs text-slate-400">&bull; Operational Clearance</span>
                     </div>
@@ -788,7 +738,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
                     <span className="font-bold text-slate-800 block">Why One-Step Look-Ahead Matters:</span>
                     <p className="text-slate-600 leading-relaxed">
-                      A greedy scheduler might deploy all available trains in period <em>t</em> to maximize current satisfaction, but this leaves zero reserve margin for sudden passenger surges or breakdowns in period <em>t+1</em>. The RL policy prevents this state depletion by guaranteeing hot standby margins.
+                      The rule-based allocator assigns the configured standby target only when enough eligible trains remain after deployment. nf the fleet cannot meet deployment or standby needs, the plan reports the shortage instead of promising a guaranteed reserve.
                     </p>
                   </div>
                 </>
@@ -803,15 +753,15 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-sky-400"></span>
           <span>
-            Current Period ({currentHourCycle.timeLabel}):{' '}
-            <strong className="text-slate-700">{currentHourCycle.predictedDemand.toLocaleString()} pax demand</strong>
+            Current Period ({currentHourCycle?.timeLabel ?? '--:--'}):{' '}
+            <strong className="text-slate-700">{currentHourCycle?.predictedDemand.toLocaleString() ?? '—'} passenger demand · synthetic</strong>
           </span>
         </div>
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-purple-400"></span>
           <span>
             Available Fleet Capacity:{' '}
-            <strong className="text-slate-700">{maxSimultaneousCapacity.toLocaleString()} seats ({availableHealthyCount} trains)</strong>
+            <strong className="text-slate-700">{metrics.availableCapacity?.toLocaleString() ?? '—'} seats ({metrics.eligibleTrainCount ?? '—'} eligible trains)</strong>
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -819,7 +769,7 @@ export const PerformanceMetrics: React.FC<PerformanceMetricsProps> = ({
           <span>
             Projected Trend Status:{' '}
             <strong className={isProjectedBelow90 ? 'text-amber-800 font-bold' : 'text-emerald-800 font-bold'}>
-              {isProjectedBelow90 ? 'SLA Risk (< 90% Target)' : 'Compliant (>= 90% Target)'}
+              {isProjectedBelow90 ? 'Projected below 90%' : projectionKnown ? 'Projected at least 90%' : 'Unavailable'}
             </strong>
           </span>
         </div>

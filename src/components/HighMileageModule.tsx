@@ -23,13 +23,15 @@ import {
 interface HighMileageModuleProps {
   fleet: TrainSet[];
   depot: DepotConfig;
-  onUpdateTrainState: (train: TrainSet) => void;
+  canUpdateFleet: boolean;
+  onUpdateTrainState: (train: TrainSet) => Promise<void>;
   onOpenChatbotWithQuery: (query: string) => void;
 }
 
 export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
   fleet,
   depot,
+  canUpdateFleet,
   onUpdateTrainState,
   onOpenChatbotWithQuery,
 }) => {
@@ -98,10 +100,12 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
   // Aggregate statistics
   const criticalCount = scoredFleet.filter((t) => t.priorityLevel === 'CRITICAL' || t.mileage >= CRITICAL_THRESHOLD_KM).length;
   const approachingCount = scoredFleet.filter((t) => t.mileage >= APPROACHING_THRESHOLD_KM && t.mileage < CRITICAL_THRESHOLD_KM).length;
-  const avgMileage = Math.round(fleet.reduce((acc, t) => acc + t.mileage, 0) / (fleet.length || 1));
+  const avgMileage = fleet.length > 0
+    ? Math.round(fleet.reduce((acc, t) => acc + t.mileage, 0) / fleet.length)
+    : null;
   const closestTo50k = [...scoredFleet].sort((a, b) => a.kmTo50k - b.kmTo50k)[0];
 
-  const handleScheduleOverhaul = (train: TrainSet) => {
+  const handleScheduleOverhaul = async (train: TrainSet) => {
     const updated: TrainSet = {
       ...train,
       maintenanceStatus: 'DUE',
@@ -109,12 +113,16 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
       currentStatus: 'MAINTENANCE',
       updatedAt: new Date().toISOString(),
     };
-    onUpdateTrainState(updated);
-    setActionSuccessMessage(`Scheduled immediate 50,000 km workshop overhaul for ${train.trainId}. Routed to maintenance bay.`);
-    setTimeout(() => setActionSuccessMessage(null), 4000);
+    try {
+      await onUpdateTrainState(updated);
+      setActionSuccessMessage(`Saved simulated maintenance status for ${train.trainId}.`);
+      setTimeout(() => setActionSuccessMessage(null), 4000);
+    } catch {
+      setActionSuccessMessage(`Could not save the update for ${train.trainId}. Fleet data was not changed.`);
+    }
   };
 
-  const handleClearMaintenance = (train: TrainSet) => {
+  const handleClearMaintenance = async (train: TrainSet) => {
     const updated: TrainSet = {
       ...train,
       maintenanceStatus: 'OK',
@@ -124,32 +132,34 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
       lastMaintenanceDate: '2026-09-27',
       updatedAt: new Date().toISOString(),
     };
-    onUpdateTrainState(updated);
-    setActionSuccessMessage(`Technical inspection cleared for ${train.trainId}! Ready for reserve standby.`);
-    setTimeout(() => setActionSuccessMessage(null), 4000);
+    try {
+      await onUpdateTrainState(updated);
+      setActionSuccessMessage(`Saved simulated maintenance update for ${train.trainId}.`);
+      setTimeout(() => setActionSuccessMessage(null), 4000);
+    } catch {
+      setActionSuccessMessage(`Could not save the update for ${train.trainId}. Fleet data was not changed.`);
+    }
   };
 
   return (
-    <div className="rounded-2xl bg-white/95 border border-amber-200/90 p-5 sm:p-6 shadow-sm shadow-amber-100/50 space-y-6">
+    <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-sm space-y-5">
       {/* Header & Metric Context in warm pastel tones */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-amber-100/80 pb-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-amber-400 via-rose-300 to-amber-200 text-white flex items-center justify-center shadow-md shadow-amber-200">
+            <div className="h-9 w-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
               <Wrench className="h-5 w-5 text-amber-950" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                  50,000 km Maintenance Interval & Prioritized Needs-Service Radar
+                  Maintenance Radar
                 </h3>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-bold uppercase tracking-wider">
-                  Preventive Health
+                  Project threshold
                 </span>
               </div>
-              <p className="text-xs text-slate-500">
-                Monitors rolling stock degradation nearing the mandatory 50,000 km bogie & traction motor overhaul ceiling. Prioritized by physical risk score.
-              </p>
+              <p className="text-xs text-slate-500">50,000 km illustrative threshold · not an approved railway standard</p>
             </div>
           </div>
         </div>
@@ -180,13 +190,13 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
 
       {/* KPI Summary Tiles in Pastel Accents */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-xl bg-rose-50/80 border border-rose-200">
+        <div className="p-3.5 rounded-xl bg-rose-50/60 border border-rose-200">
           <div className="flex items-center justify-between text-xs text-rose-800 font-medium mb-1">
             <span>Critical (&ge; 48k km)</span>
             <Flame className="h-3.5 w-3.5 text-rose-600" />
           </div>
           <div className="text-2xl font-black text-rose-900 font-mono">
-            {criticalCount}{' '}
+            {fleet.length > 0 ? criticalCount : '—'}{' '}
             <span className="text-xs font-normal text-rose-700 font-sans">
               sets need overhaul
             </span>
@@ -202,7 +212,7 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
             <Clock className="h-3.5 w-3.5 text-amber-600" />
           </div>
           <div className="text-2xl font-black text-amber-900 font-mono">
-            {approachingCount}{' '}
+            {fleet.length > 0 ? approachingCount : '—'}{' '}
             <span className="text-xs font-normal text-amber-700 font-sans">
               sets in watch window
             </span>
@@ -218,7 +228,7 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
             <Gauge className="h-3.5 w-3.5 text-purple-600" />
           </div>
           <div className="text-2xl font-black text-purple-900 font-mono">
-            {avgMileage.toLocaleString()}{' '}
+            {avgMileage?.toLocaleString() ?? '—'}{' '}
             <span className="text-xs font-normal text-purple-700 font-sans">km / set</span>
           </div>
           <span className="text-[10px] text-purple-700 block mt-0.5">
@@ -232,7 +242,7 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
             <ShieldAlert className="h-3.5 w-3.5 text-sky-600" />
           </div>
           <div className="text-xl font-black text-sky-900 font-mono">
-            {closestTo50k?.trainId || 'N/A'}{' '}
+            {closestTo50k?.trainId || '—'}{' '}
             <span className="text-xs font-normal text-sky-700 font-sans">
               ({closestTo50k ? (closestTo50k.kmTo50k <= 0 ? 'Exceeded' : `${closestTo50k.kmTo50k.toLocaleString()} km left`) : ''})
             </span>
@@ -429,20 +439,22 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
                     {train.maintenanceStatus === 'DUE' ? (
                       <button
                         onClick={() => handleClearMaintenance(train)}
-                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs transition"
-                        title="Mark overhaul completed and certify train"
+                        disabled={!canUpdateFleet}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs transition disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-emerald-50"
+                        title={canUpdateFleet ? 'Save this illustrative maintenance status update' : 'Requires a Firebase user with a trusted depot write claim'}
                       >
                         <Check className="h-3.5 w-3.5 inline mr-1" />
-                        Certify Overhaul
+                        Record status update
                       </button>
                     ) : (
                       <button
                         onClick={() => handleScheduleOverhaul(train)}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 shadow-xs transition"
-                        title="Route train set to depot holding workshop"
+                        disabled={!canUpdateFleet}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 shadow-xs transition disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-rose-50"
+                        title={canUpdateFleet ? 'Save this illustrative maintenance status update' : 'Requires a Firebase user with a trusted depot write claim'}
                       >
                         <Wrench className="h-3.5 w-3.5 inline mr-1 text-rose-600" />
-                        Hold for Overhaul
+                        Mark maintenance due
                       </button>
                     )}
 
@@ -469,14 +481,12 @@ export const HighMileageModule: React.FC<HighMileageModuleProps> = ({
       <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-4 w-4 text-amber-600 flex-shrink-0" />
-          <span>
-            <strong>Depot Safety Standard Directive 50K-M:</strong> Any train reaching 50,000 km requires mandatory bogie suspension inspection, ultrasonic axle non-destructive testing, and wheel reprofiling before passenger service clearance.
-          </span>
+          <span><strong>Illustrative project maintenance threshold:</strong> 50,000 km. Not a railway-approved directive.</span>
         </div>
         <button
           onClick={() =>
             onOpenChatbotWithQuery(
-              'Confirm why trains approaching 50,000 km are not dispatched during morning peak rush hours.'
+              'Explain the illustrative 50,000 km project maintenance threshold and its limitations.'
             )
           }
           className="text-amber-800 hover:underline font-semibold flex-shrink-0 flex items-center gap-1"

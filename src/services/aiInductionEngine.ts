@@ -1,4 +1,55 @@
-import { TrainSet, HourlyDemandCycle, InductionDecisionPlan, DepotConfig } from '../types';
+import {
+  TrainSet,
+  HourlyDemandCycle,
+  InductionDecisionPlan,
+  DepotConfig,
+  DemandForecastScenario,
+  DemandForecaster,
+  OperatingPeriod,
+} from '../types';
+import { evaluateTrainEligibility, DEFAULT_TRAIN_ELIGIBILITY_RULES } from './trainEligibility';
+import { createDemandForecastRequest, syntheticBaselineForecaster } from './demandForecastService';
+import { calculateDemandTrainRequirement } from './demandRequirementService';
+import { addOperatingDays, DEMO_OPERATING_DATE, getDemoOperatingPeriod } from './operatingPeriod';
+
+export { DEMO_OPERATING_DATE, getDemoOperatingPeriod } from './operatingPeriod';
+
+/** Stable dates and limits used only by the synthetic demo fleet and its simulated shifts. */
+export const DEMO_DATA_AS_OF = '2026-11-30T23:00:00.000Z';
+export const DEMO_MILEAGE_LIMIT_KM = 50_000;
+const SYNTHETIC_T112_ASSIGNMENT = getDemoOperatingPeriod(8);
+
+interface DemandCycleOptions {
+  operatingDate?: string;
+  scenario?: DemandForecastScenario;
+  specialEventHours?: readonly number[];
+  forecaster?: DemandForecaster;
+}
+
+interface InductionPlanningOptions extends DemandCycleOptions {
+  /** Pass the cycles already shown by the dashboard to keep demand and quota in sync. */
+  demandCycles?: HourlyDemandCycle[];
+}
+
+function compareMileageThenId(a: TrainSet, b: TrainSet): number {
+  return a.mileage - b.mileage || a.trainId.localeCompare(b.trainId);
+}
+
+function eligibleForPeriod(fleet: TrainSet[], period: OperatingPeriod) {
+  return fleet.map((train) => ({
+    train,
+    result: evaluateTrainEligibility(train, period, DEFAULT_TRAIN_ELIGIBILITY_RULES),
+  }));
+}
+
+function isMaintenanceAllocation(train: TrainSet, rejectionCodes: string[]): boolean {
+  return train.operationalStatus === 'MAINTENANCE' || rejectionCodes.some((code) =>
+    code === 'UNDER_MAINTENANCE' ||
+    code === 'MAINTENANCE_DUE' ||
+    code === 'MAINTENANCE_OVERDUE' ||
+    code === 'CRITICAL_MAINTENANCE'
+  );
+}
 
 export const DEFAULT_DEPOT: DepotConfig = {
   id: 'depot-central-01',
@@ -12,53 +63,55 @@ export const DEFAULT_DEPOT: DepotConfig = {
   minStandbyBuffer: 2,
 };
 
-// Generates 24-hour demand curve with realistic twin peaks (08:00 morning rush, 18:00 evening rush)
-export function generate24HourCycles(fleet: TrainSet[], depot: DepotConfig = DEFAULT_DEPOT): HourlyDemandCycle[] {
-  const effectiveCapacity = Math.round(depot.nominalTrainCapacity * depot.comfortFactor);
-  const totalFleetSize = fleet.length;
+// Builds display cycles through the replaceable forecaster contract.
+export function generate24HourCycles(
+  fleet: TrainSet[],
+  depot: DepotConfig = DEFAULT_DEPOT,
+  options: DemandCycleOptions = {}
+): HourlyDemandCycle[] {
+  const operatingDate = options.operatingDate ?? DEMO_OPERATING_DATE;
+  const forecaster = options.forecaster ?? syntheticBaselineForecaster;
+  const scenario = options.scenario ?? 'BASELINE';
 
   return Array.from({ length: 24 }, (_, hour) => {
-    let base = 1200;
-    // Morning peak (07:00 - 10:00, peaking at 08:00)
-    if (hour >= 7 && hour <= 10) {
-      const peakFactor = 1 - Math.abs(hour - 8.5) * 0.4;
-      base = 7500 + peakFactor * 5200;
-    }
-    // Midday moderate (11:00 - 16:00)
-    else if (hour > 10 && hour < 17) {
-      base = 3800 + Math.sin(hour) * 600;
-    }
-    // Evening peak (17:00 - 20:00, peaking at 18:00)
-    else if (hour >= 17 && hour <= 20) {
-      const peakFactor = 1 - Math.abs(hour - 18) * 0.35;
-      base = 8200 + peakFactor * 5400;
-    }
-    // Late evening (21:00 - 23:00)
-    else if (hour >= 21) {
-      base = 2400 - (hour - 21) * 700;
-    }
-    // Night depot hours (00:00 - 05:00)
-    else {
-      base = 400 + Math.random() * 200;
-    }
-
-    const predictedDemand = Math.round(base);
-    const actualDemand = Math.round(predictedDemand * (0.96 + Math.random() * 0.08));
-    const isPeak = (hour >= 7 && hour <= 10) || (hour >= 17 && hour <= 20);
-
-    // Service Agent required trains quota
-    const rawRequired = Math.ceil(predictedDemand / effectiveCapacity);
-    const requiredTrains = Math.min(rawRequired, totalFleetSize - depot.minStandbyBuffer);
-
-    // Fleet Agent eligible active trains simulation
-    const eligibleTrainsCount = fleet.filter(
-      (t) => t.operationalReadiness && t.maintenanceStatus !== 'DUE' && t.cleaningStatus !== 'DIRTY'
+    const period = getDemoOperatingPeriod(hour, operatingDate);
+    const forecastRequest = createDemandForecastRequest(period, {
+      scenario,
+      specialEvent: options.specialEventHours?.includes(hour) ?? false,
+    });
+    const demandForecast = forecaster.forecast(forecastRequest);
+    const predictedDemand = demandForecast.predictedDemand;
+    // This legacy chart comparator remains synthetic and is explicitly labeled as such.
+    const actualDemand = Math.round(predictedDemand * 0.99);
+    const isPeak = forecastRequest.features.isPeakPeriod;
+    const periodEligibility = eligibleForPeriod(fleet, period);
+    const deploymentCandidates = periodEligibility
+      .filter(({ result }) => result.eligibleForDeployment)
+      .map(({ train }) => train)
+      .sort(compareMileageThenId);
+    const trainRequirement = calculateDemandTrainRequirement(
+      demandForecast,
+      {
+        nominalPassengerCapacityPerTrain: depot.nominalTrainCapacity,
+        comfortFactor: depot.comfortFactor,
+        standbyTarget: depot.minStandbyBuffer,
+      },
+      deploymentCandidates.length
+    );
+    const requiredTrains = trainRequirement.requiredDeploymentTrains;
+    const effectiveCapacity = trainRequirement.effectivePassengerCapacityPerTrain;
+    const deployedTrains = Math.min(requiredTrains, deploymentCandidates.length);
+    const deployedIds = new Set(deploymentCandidates.slice(0, deployedTrains).map((train) => train.trainId));
+    const standbyTrains = Math.min(
+      Math.max(0, depot.minStandbyBuffer),
+      periodEligibility.filter(({ train, result }) => result.eligibleForStandby && !deployedIds.has(train.trainId)).length
+    );
+    const maintenanceTrains = periodEligibility.filter(({ train, result }) =>
+      isMaintenanceAllocation(train, result.rejectionReasons.map((reason) => reason.code))
     ).length;
-
-    const deployedTrains = Math.min(requiredTrains, eligibleTrainsCount);
-    const remainingEligible = eligibleTrainsCount - deployedTrains;
-    const standbyTrains = Math.min(remainingEligible, depot.minStandbyBuffer + 1);
-    const maintenanceTrains = totalFleetSize - deployedTrains - standbyTrains;
+    const deploymentShortage = Math.max(0, requiredTrains - deployedTrains);
+    const standbyShortage = Math.max(0, depot.minStandbyBuffer - standbyTrains);
+    const unassignedTrains = Math.max(0, fleet.length - deployedTrains - standbyTrains - maintenanceTrains);
 
     const carryingCapacity = deployedTrains * effectiveCapacity;
     const satisfactionRate = Math.min(100, Math.round((carryingCapacity / actualDemand) * 100));
@@ -68,6 +121,7 @@ export function generate24HourCycles(fleet: TrainSet[], depot: DepotConfig = DEF
       timeLabel: `${String(hour).padStart(2, '0')}:00`,
       predictedDemand,
       actualDemand,
+      actualDemandProvenance: 'SYNTHETIC_REFERENCE',
       requiredTrains,
       deployedTrains,
       standbyTrains,
@@ -75,66 +129,78 @@ export function generate24HourCycles(fleet: TrainSet[], depot: DepotConfig = DEF
       carryingCapacity,
       isPeak,
       satisfactionRate,
+      deploymentShortage,
+      standbyShortage,
+      unassignedTrains,
+      demandForecast,
+      trainRequirement,
     };
   });
 }
 
-// Executes One-Step Look-Ahead Reinforcement Learning Induction Algorithm
+// Executes the existing eligibility-filtered rule allocation; legacy score fields are retained.
 export function executeInductionPlanning(
   fleet: TrainSet[],
   hour: number,
-  depot: DepotConfig = DEFAULT_DEPOT
+  depot: DepotConfig = DEFAULT_DEPOT,
+  options: InductionPlanningOptions = {}
 ): InductionDecisionPlan {
-  const effectiveCapacity = Math.round(depot.nominalTrainCapacity * depot.comfortFactor);
-  const cycles = generate24HourCycles(fleet, depot);
+  const operatingDate = options.operatingDate ??
+    options.demandCycles?.[hour]?.demandForecast?.operatingPeriod.operatingDate ??
+    DEMO_OPERATING_DATE;
+  const cycles = options.demandCycles ?? generate24HourCycles(fleet, depot, options);
   const currentCycle = cycles[hour] || cycles[8]; // default 08:00 morning peak
-  const nextCycle = cycles[(hour + 1) % 24]; // period t+1
+  const nextCycle = hour === 23
+    ? generate24HourCycles(fleet, depot, {
+      operatingDate: addOperatingDays(operatingDate, 1),
+      scenario: options.scenario ?? currentCycle.demandForecast?.inputFeatures.scenario,
+      specialEventHours: options.specialEventHours,
+      forecaster: options.forecaster,
+    })[0]
+    : cycles[hour + 1]; // period t+1; midnight advances to the next operating date
 
   const requiredActive = currentCycle.requiredTrains;
   const deployedTrainIds: string[] = [];
   const standbyTrainIds: string[] = [];
   const maintenanceTrainIds: string[] = [];
+  const unassignedTrainIds: string[] = [];
   const rationale: Record<string, string> = {};
+  const period = currentCycle.demandForecast?.operatingPeriod ?? getDemoOperatingPeriod(hour, operatingDate);
+  const eligibilityResults = eligibleForPeriod(fleet, period).map(({ result }) => result);
+  const eligibilityByTrainId = new Map(eligibilityResults.map((result) => [result.trainId, result]));
 
-  // Sort candidate trains: lower mileage preferred to balance fleet wear
-  const sortedFleet = [...fleet].sort((a, b) => a.mileage - b.mileage);
+  // Preserve the prototype's mileage-first selection, with a stable ID tie-breaker.
+  const deployCandidates = fleet
+    .filter((train) => eligibilityByTrainId.get(train.trainId)?.eligibleForDeployment)
+    .sort(compareMileageThenId);
+  const deployed = deployCandidates.slice(0, requiredActive);
+  deployed.forEach((train) => {
+    deployedTrainIds.push(train.trainId);
+    rationale[train.trainId] = `Selected for deployment. Passed configured eligibility checks; mileage ${train.mileage.toLocaleString()} km.`;
+  });
 
-  for (const train of sortedFleet) {
-    // Hard constraint 1: Maintenance Due
-    if (train.maintenanceStatus === 'DUE') {
+  const deployedIdSet = new Set(deployedTrainIds);
+  const standbyCandidates = fleet
+    .filter((train) => eligibilityByTrainId.get(train.trainId)?.eligibleForStandby && !deployedIdSet.has(train.trainId))
+    .sort(compareMileageThenId);
+  standbyCandidates.slice(0, Math.max(0, depot.minStandbyBuffer)).forEach((train) => {
+    standbyTrainIds.push(train.trainId);
+    rationale[train.trainId] = 'Assigned to standby explicitly; passed configured standby eligibility checks.';
+  });
+
+  const standbyIdSet = new Set(standbyTrainIds);
+  for (const train of fleet) {
+    if (deployedIdSet.has(train.trainId) || standbyIdSet.has(train.trainId)) continue;
+    const eligibility = eligibilityByTrainId.get(train.trainId);
+    const rejectionCodes = eligibility?.rejectionReasons.map((reason) => reason.code) ?? [];
+    if (isMaintenanceAllocation(train, rejectionCodes)) {
       maintenanceTrainIds.push(train.trainId);
-      rationale[train.trainId] = `Scheduled maintenance overdue (Mileage: ${train.mileage.toLocaleString()} km). Disqualified from active line deployment.`;
-      continue;
-    }
-
-    // Hard constraint 2: Operational readiness / defect
-    if (!train.operationalReadiness) {
-      maintenanceTrainIds.push(train.trainId);
-      rationale[train.trainId] = 'Operational readiness flag is False (Awaiting technical sign-off).';
-      continue;
-    }
-
-    // Hard constraint 3: Cleaning requirement
-    if (train.cleaningStatus === 'DIRTY') {
-      maintenanceTrainIds.push(train.trainId);
-      rationale[train.trainId] = 'Sanitation cycle pending. Directed to depot wash bay.';
-      continue;
-    }
-
-    // Allocation logic: Fill active deployment quota first
-    if (deployedTrainIds.length < requiredActive) {
-      deployedTrainIds.push(train.trainId);
-      rationale[train.trainId] = `Selected for DEPLOYMENT. Healthy readiness, favorable mileage index (${train.mileage.toLocaleString()} km), assigned to active revenue service.`;
-    }
-    // Standby reserve buffer
-    else if (standbyTrainIds.length < depot.minStandbyBuffer) {
-      standbyTrainIds.push(train.trainId);
-      rationale[train.trainId] = `Designated as HOT STANDBY reserve. Ready for immediate line injection within 4 minutes.`;
-    }
-    // Remaining healthy trains stationary in depot
-    else {
-      standbyTrainIds.push(train.trainId);
-      rationale[train.trainId] = `Held as secondary depot reserve. Low mileage preservation.`;
+      rationale[train.trainId] = eligibility?.rejectionReasons.map((reason) => reason.message).join(' ') || 'Assigned to maintenance status.';
+    } else {
+      unassignedTrainIds.push(train.trainId);
+      rationale[train.trainId] = eligibility?.eligibleForDeployment
+        ? 'Eligible but left unassigned after deployment and standby targets were filled.'
+        : eligibility?.rejectionReasons.map((reason) => reason.message).join(' ') || 'Eligibility could not be established.';
     }
   }
 
@@ -156,6 +222,9 @@ export function executeInductionPlanning(
   const lookaheadPenalty = projectedDeficit * 25;
   const reward = serviceReward + maintenanceComplianceReward - lookaheadPenalty;
 
+  const missingDeploymentTrains = Math.max(0, requiredActive - deployedTrainIds.length);
+  const missingStandbyTrains = Math.max(0, depot.minStandbyBuffer - standbyTrainIds.length);
+
   return {
     id: `decision-${Date.now()}`,
     depotId: depot.id,
@@ -163,9 +232,23 @@ export function executeInductionPlanning(
     timestamp: new Date().toISOString(),
     predictedDemand: currentCycle.predictedDemand,
     requiredTrains: requiredActive,
+    demandForecast: currentCycle.demandForecast,
+    trainRequirement: currentCycle.trainRequirement,
+    operatingPeriod: period,
     deployedTrainIds,
     standbyTrainIds,
     maintenanceTrainIds,
+    unassignedTrainIds,
+    eligibilityResults,
+    allocationShortage: {
+      requiredTrains: requiredActive,
+      deployedTrains: deployedTrainIds.length,
+      missingDeploymentTrains,
+      standbyTarget: Math.max(0, depot.minStandbyBuffer),
+      standbyAssigned: standbyTrainIds.length,
+      missingStandbyTrains,
+      status: missingDeploymentTrains > 0 || missingStandbyTrains > 0 ? 'SHORTAGE' : 'FEASIBLE',
+    },
     lookaheadScore,
     lookaheadProjectedDeficit: projectedDeficit,
     futureReserveMargin: Math.max(0, healthyRemainingAfterT),
@@ -174,8 +257,75 @@ export function executeInductionPlanning(
   };
 }
 
-// Initial realistic fleet for demo seed
-export const INITIAL_DEMO_FLEET: TrainSet[] = [
+// Synthetic demo assumptions only; these values are not real metro fleet records or standards.
+const DEMO_OPERATIONAL_FIELDS: Record<string, Partial<TrainSet>> = {
+  'T-101': {
+    operationalStatus: 'AVAILABLE', maintenanceDueDate: '2026-12-20T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: true,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-101', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-102': {
+    operationalStatus: 'MAINTENANCE', maintenanceDueDate: '2026-11-20T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-27T20:00:00.000Z', standbyEligible: false,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-102', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-103': {
+    operationalStatus: 'AVAILABLE', maintenanceDueDate: '2026-12-18T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: true,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-103', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-104': {
+    operationalStatus: 'AVAILABLE', maintenanceDueDate: '2026-12-10T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-27T20:00:00.000Z', standbyEligible: true,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-104', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-105': {
+    operationalStatus: 'STANDBY', maintenanceDueDate: '2026-12-22T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: true,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-105', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-106': {
+    operationalStatus: 'AVAILABLE', maintenanceDueDate: '2026-12-19T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: true,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-106', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-107': {
+    operationalStatus: 'AVAILABLE', maintenanceDueDate: '2026-12-21T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: true,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-107', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-108': {
+    operationalStatus: 'STANDBY', maintenanceDueDate: '2026-12-20T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: true,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-108', status: 'EXPIRED', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2026-11-30T23:59:59.000Z' },
+  },
+  'T-109': {
+    operationalStatus: 'UNAVAILABLE', maintenanceDueDate: '2026-12-15T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: false,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-109', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-110': {
+    operationalStatus: 'MAINTENANCE', maintenanceDueDate: '2026-11-15T00:00:00.000Z', mileage: 50100, mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-27T20:00:00.000Z', standbyEligible: false,
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-110', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-111': {
+    operationalStatus: 'AVAILABLE', maintenanceDueDate: '2026-12-25T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: true,
+    activeRestrictions: [{ code: 'SYN-DEMO-CRITICAL-MAINTENANCE', description: 'Synthetic demo critical maintenance hold.', active: true, blocksDeployment: true, criticalMaintenance: true }],
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-111', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+  'T-112': {
+    operationalStatus: 'AVAILABLE', maintenanceDueDate: '2026-12-26T00:00:00.000Z', mileageLimitKm: DEMO_MILEAGE_LIMIT_KM,
+    lastCleaningDate: '2026-11-30T20:00:00.000Z', standbyEligible: true,
+    currentAssignment: { scheduleId: 'SYN-DEMO-SHIFT-0800', periodStart: SYNTHETIC_T112_ASSIGNMENT.start, periodEnd: SYNTHETIC_T112_ASSIGNMENT.end, assignmentType: 'DEPLOYMENT' },
+    fitnessCertificate: { certificateId: 'SYN-DEMO-CERT-112', status: 'VALID', validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2027-01-01T00:00:00.000Z' },
+  },
+};
+
+// The old currentStatus values are retained for display. These explicit operationalStatus
+// values describe this synthetic replanning demo; they are not a migration of live records.
+export const INITIAL_DEMO_FLEET: TrainSet[] = ([
   {
     id: 't-101',
     trainId: 'T-101',
@@ -356,4 +506,10 @@ export const INITIAL_DEMO_FLEET: TrainSet[] = [
     lastMaintenanceDate: '2026-09-17',
     updatedAt: new Date().toISOString(),
   },
-];
+] satisfies TrainSet[]).map((train) => ({
+  ...train,
+  ...DEMO_OPERATIONAL_FIELDS[train.trainId],
+  dataProvenance: 'SYNTHETIC_DEMO',
+  verificationStatus: 'UNVERIFIED',
+  updatedAt: DEMO_DATA_AS_OF,
+}));

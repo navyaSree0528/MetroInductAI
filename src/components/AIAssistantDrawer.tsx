@@ -72,7 +72,8 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
       } else if (q.includes('look-ahead') || q.includes('lookahead')) {
         reply = `The One-Step Look-Ahead engine evaluates period t+1 (${decision.timePeriod}). Current score is ${decision.lookaheadScore}%. It confirms that after deploying ${decision.deployedTrainIds.length} trains, ${decision.futureReserveMargin} healthy trains will remain on standby to buffer future demand surges without operational deficits.`;
       } else if (q.includes('demand') || q.includes('passenger')) {
-        reply = `For the active period, predicted passenger demand is ${currentCycle.predictedDemand.toLocaleString()} pax. The Service Agent computed an active quota of ${decision.requiredTrains} train sets (based on 850 effective pax per 6-car train).`;
+        const capacity = currentCycle.trainRequirement?.effectivePassengerCapacityPerTrain;
+        reply = `For the active period, synthetic baseline demand is ${currentCycle.predictedDemand.toLocaleString()} pax. The configured capacity calculation requires ${decision.requiredTrains} trains${capacity ? ` at ${capacity} effective passengers per train` : ''}.`;
       } else if (q.includes('how to scan') || q.includes('ocr') || q.includes('report')) {
         reply = `To ingest today's maintenance log: Click "OCR Ingest Report" in the top bar. You can upload any PDF or image scan (or load the sample report). The system will highlight changes (e.g., T-102 mileage increase), allowing you to review and approve before the fleet database is updated.`;
       } else {

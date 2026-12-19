@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
+import { auth, hasTrustedDepotWriteAccess } from './firebase';
 import {
   Train,
   Sliders,
@@ -21,6 +23,10 @@ import {
   CheckCircle2,
   Wrench,
   AlertTriangle,
+  LayoutDashboard,
+  TrainFront,
+  FlaskConical,
+  FileBarChart,
 } from 'lucide-react';
 import {
   UserProfile,
@@ -28,7 +34,10 @@ import {
   DepotConfig,
   HourlyDemandCycle,
   InductionDecisionPlan,
-  MaintenanceReportRecord,
+  DemandForecastScenario,
+  InductionScheduleRecord,
+  InductionScheduleVersion,
+  ScheduleLifecycleAction,
 } from './types';
 import {
   DEFAULT_DEPOT,
@@ -39,8 +48,11 @@ import {
 import {
   seedInitialDepotData,
   subscribeToFleet,
-  applyTrainDiffUpdates,
-  saveInductionDecision,
+  createSimulatedSchedule,
+  transitionSimulatedSchedule,
+  subscribeToLatestSimulatedSchedule,
+  subscribeToScheduleVersions,
+  recordAuditLog,
   updateTrainState,
 } from './services/dataService';
 import { LoginPage } from './components/LoginPage';
@@ -48,41 +60,127 @@ import { OnboardingWizard } from './components/OnboardingWizard';
 import { DemandChart } from './components/DemandChart';
 import { InductionOutputView } from './components/InductionOutputView';
 import { DocumentScannerModal } from './components/DocumentScannerModal';
-import { AIAssistantDrawer } from './components/AIAssistantDrawer';
 import { PerformanceMetrics } from './components/PerformanceMetrics';
 import { HighMileageModule } from './components/HighMileageModule';
 import { TicketBookingRushModule } from './components/TicketBookingRushModule';
 import { computeTicketRushTelemetry } from './services/ticketService';
+import { addOperatingDays, DEMO_OPERATING_DATE } from './services/operatingPeriod';
 import { OperationalChatbot } from './components/OperationalChatbot';
 import { ReportsView } from './components/ReportsView';
+import { HistoricalDemandDataPage } from './components/HistoricalDemandDataPage';
+import ScientificBenchmarks from './components/ScientificBenchmarks';
+import { getFleetDataStatus, getFleetDataStatusLabel, getFleetDataStatusNotice } from './services/fleetDataStatus';
 
 export default function App() {
   // Auth & User Profile State
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
-    const saved = localStorage.getItem('metro_user_session');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [firebaseAuthInitialized, setFirebaseAuthInitialized] = useState(false);
+  const [firebaseAuthError, setFirebaseAuthError] = useState<string | null>(null);
+  const [trustedDepotWriter, setTrustedDepotWriter] = useState(false);
 
   // Depot & Operational State
   const [depot, setDepot] = useState<DepotConfig>(DEFAULT_DEPOT);
   const [fleet, setFleet] = useState<TrainSet[]>(INITIAL_DEMO_FLEET);
+  const [operatingDate, setOperatingDate] = useState<string>(DEMO_OPERATING_DATE);
   const [selectedHour, setSelectedHour] = useState<number>(8); // Default 08:00 AM Morning Peak
-  const [activeTab, setActiveTab] = useState<'overview' | 'rush' | 'fleet' | 'reports' | 'ablation'>('overview');
+  const [demandScenario, setDemandScenario] = useState<DemandForecastScenario>('BASELINE');
+  const [activeTab, setActiveTab] = useState<'overview' | 'rush' | 'fleet' | 'reports' | 'ablation' | 'demandData'>('overview');
 
   // Interactive Modals and Drawers
   const [isScannerOpen, setIsScannerOpen] = useState<boolean>(false);
-  const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
+  const [hasUnsavedPdfReviews, setHasUnsavedPdfReviews] = useState(false);
   const [isChatbotOpen, setIsChatbotOpen] = useState<boolean>(false);
   const [chatbotInitialQuery, setChatbotInitialQuery] = useState<string | null>(null);
   const [ticketSurgeBonus, setTicketSurgeBonus] = useState<number>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [isSimulating, setIsSimulating] = useState<boolean>(false);
   const [notification, setNotification] = useState<string | null>(null);
+  const [currentSchedule, setCurrentSchedule] = useState<InductionScheduleRecord | null>(null);
+  const [scheduleVersions, setScheduleVersions] = useState<InductionScheduleVersion[]>([]);
+  const [scheduleWritePending, setScheduleWritePending] = useState(false);
+  const [scheduleWriteError, setScheduleWriteError] = useState<string | null>(null);
+  const fleetDataStatus = getFleetDataStatus(fleet);
+
+  // One app-wide Firebase auth listener; local/demo profiles never establish Firebase identity.
+  useEffect(() => {
+    let active = true;
+    return onAuthStateChanged(auth, (user) => {
+      const authenticatedUser = user && !user.isAnonymous ? user : null;
+      // Hide the previous identity's data while the new Firebase principal and
+      // its trusted claims are being resolved.
+      setFirebaseAuthInitialized(false);
+      setCurrentUser(null);
+      setFirebaseUser(authenticatedUser);
+      setFirebaseAuthError(null);
+      setTrustedDepotWriter(false);
+      setFleet(INITIAL_DEMO_FLEET);
+      setCurrentSchedule(null);
+      setScheduleVersions([]);
+      setScheduleWritePending(false);
+      setScheduleWriteError(null);
+
+      void (async () => {
+        const canWrite = authenticatedUser
+          ? await hasTrustedDepotWriteAccess(authenticatedUser, depot.id)
+          : false;
+        if (!active || (authenticatedUser && auth.currentUser?.uid !== authenticatedUser.uid)) return;
+        setTrustedDepotWriter(canWrite);
+        if (authenticatedUser) {
+          setCurrentUser({
+            uid: authenticatedUser.uid,
+            email: authenticatedUser.email ?? '',
+            displayName: authenticatedUser.displayName ?? 'Firebase user',
+            role: 'ROLE_DEPOT_MANAGER',
+            depotId: depot.id,
+            firstLogin: false,
+            createdAt: authenticatedUser.metadata.creationTime ?? new Date().toISOString(),
+          });
+          localStorage.removeItem('metro_demo_session');
+          localStorage.removeItem('metro_user_session');
+        } else if (localStorage.getItem('metro_demo_session') === 'true') {
+          try {
+            const saved = localStorage.getItem('metro_user_session');
+            setCurrentUser(saved ? JSON.parse(saved) as UserProfile : null);
+          } catch {
+            localStorage.removeItem('metro_demo_session');
+            localStorage.removeItem('metro_user_session');
+            setCurrentUser(null);
+          }
+        } else {
+          localStorage.removeItem('metro_user_session');
+          setCurrentUser(null);
+        }
+        setFirebaseAuthInitialized(true);
+      })();
+    }, () => {
+      if (!active) return;
+      setFirebaseUser(null);
+      setTrustedDepotWriter(false);
+      setCurrentUser(null);
+      setFleet(INITIAL_DEMO_FLEET);
+      setCurrentSchedule(null);
+      setScheduleVersions([]);
+      setScheduleWritePending(false);
+      setScheduleWriteError(null);
+      setFirebaseAuthError('Firebase authentication could not be restored. Use the local demo profile or retry sign-in.');
+      setFirebaseAuthInitialized(true);
+      if (localStorage.getItem('metro_demo_session') === 'true') {
+        try {
+          const saved = localStorage.getItem('metro_user_session');
+          setCurrentUser(saved ? JSON.parse(saved) as UserProfile : null);
+        } catch {
+          localStorage.removeItem('metro_demo_session');
+          localStorage.removeItem('metro_user_session');
+        }
+      }
+    });
+  }, [depot.id]);
 
   // Computed Demand Cycles & Active Decision
-  const demandCycles: HourlyDemandCycle[] = generate24HourCycles(fleet, depot);
+  const demandCycles: HourlyDemandCycle[] = generate24HourCycles(fleet, depot, { operatingDate, scenario: demandScenario });
   const activeCycle = demandCycles[selectedHour] || demandCycles[8];
-  const activeDecision: InductionDecisionPlan = executeInductionPlanning(fleet, selectedHour, depot);
+  const activeDecision: InductionDecisionPlan = executeInductionPlanning(fleet, selectedHour, depot, { demandCycles, operatingDate });
 
   // Real-time Ticket Booking Telemetry & Passenger Rush
   const ticketTelemetry = computeTicketRushTelemetry(
@@ -94,14 +192,48 @@ export default function App() {
     depot
   );
 
-  // Initialize and subscribe to Firestore
+  // Keep the local synthetic fleet until an actual Firebase user is ready.
   useEffect(() => {
-    seedInitialDepotData(depot.id);
-    const unsubscribe = subscribeToFleet(depot.id, (updatedFleet) => {
-      setFleet(updatedFleet);
+    if (!firebaseAuthInitialized || !firebaseUser) {
+      setFleet(INITIAL_DEMO_FLEET);
+      return;
+    }
+    let active = true;
+    const uid = firebaseUser.uid;
+    if (trustedDepotWriter) void seedInitialDepotData(depot.id, uid);
+    const unsubscribe = subscribeToFleet(depot.id, uid, (updatedFleet) => {
+      if (active && auth.currentUser?.uid === uid) setFleet(updatedFleet);
+    }, () => {
+      if (active && auth.currentUser?.uid === uid) setScheduleWriteError('Fleet data could not be loaded. Showing local synthetic fleet data.');
     });
-    return () => unsubscribe();
-  }, [depot.id]);
+    return () => { active = false; unsubscribe(); };
+  }, [depot.id, firebaseAuthInitialized, firebaseUser?.uid, trustedDepotWriter]);
+
+  useEffect(() => {
+    setCurrentSchedule(null);
+    if (!firebaseAuthInitialized || !firebaseUser) return;
+    const uid = firebaseUser.uid;
+    return subscribeToLatestSimulatedSchedule(depot.id, uid, (schedule) => {
+      if (auth.currentUser?.uid !== uid) return;
+      setCurrentSchedule(schedule);
+      setScheduleWriteError(null);
+    }, () => {
+      if (auth.currentUser?.uid !== uid) return;
+      setScheduleWriteError('Could not load simulated schedule history from Firestore. Check access and connection.');
+    });
+  }, [depot.id, firebaseAuthInitialized, firebaseUser?.uid]);
+
+  useEffect(() => {
+    setScheduleVersions([]);
+    if (!firebaseAuthInitialized || !firebaseUser || !currentSchedule) return;
+    const uid = firebaseUser.uid;
+    return subscribeToScheduleVersions(depot.id, currentSchedule.id, uid, (versions) => {
+      if (auth.currentUser?.uid === uid) setScheduleVersions(versions);
+    }, () => {
+      if (auth.currentUser?.uid !== uid) return;
+      setScheduleWriteError('Could not load this simulated schedule’s version history from Firestore.');
+    });
+  }, [depot.id, firebaseAuthInitialized, firebaseUser?.uid, currentSchedule?.id]);
 
   const showToast = (msg: string) => {
     setNotification(msg);
@@ -109,16 +241,32 @@ export default function App() {
   };
 
   // Handle Login
-  const handleLoginSuccess = (user: UserProfile) => {
+  const handleLoginSuccess = (user: UserProfile, source: 'FIREBASE' | 'DEMO') => {
     setCurrentUser(user);
-    localStorage.setItem('metro_user_session', JSON.stringify(user));
-    showToast(`Authenticated as ${user.displayName} (${user.role})`);
+    if (source === 'DEMO') {
+      localStorage.setItem('metro_demo_session', 'true');
+      localStorage.setItem('metro_user_session', JSON.stringify(user));
+      showToast(`Local demo profile selected: ${user.displayName}`);
+    } else {
+      localStorage.removeItem('metro_demo_session');
+      localStorage.removeItem('metro_user_session');
+      showToast(`Firebase account signed in: ${user.displayName}`);
+    }
   };
 
   // Handle Logout
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (hasUnsavedPdfReviews && !window.confirm('There are PDF review changes that are still saving or failed to save. Sign out and discard the unsaved local changes?')) return;
+    try {
+      localStorage.removeItem('metro_demo_session');
+      localStorage.removeItem('metro_user_session');
+      if (auth.currentUser) await signOut(auth);
+    } catch {
+      showToast('Sign out could not be completed. Your session remains active.');
+      return;
+    }
     setCurrentUser(null);
-    localStorage.removeItem('metro_user_session');
+    setIsScannerOpen(false);
     showToast('Session logged out successfully.');
   };
 
@@ -140,46 +288,101 @@ export default function App() {
     setTimeout(() => {
       const nextHour = (selectedHour + 1) % 24;
       setSelectedHour(nextHour);
+      if (selectedHour === 23) setOperatingDate((date) => addOperatingDays(date, 1));
       setIsSimulating(false);
 
-      if (currentUser) {
-        saveInductionDecision(depot.id, activeDecision, currentUser.uid);
+      if (firebaseUser && trustedDepotWriter) {
+        void recordAuditLog({
+          id: `audit-sim-${crypto.randomUUID()}`,
+          userId: firebaseUser.uid,
+          depotId: depot.id,
+          action: 'SIMULATED_PERIOD_ADVANCED',
+          details: `Advanced the illustrative planning view to ${String(nextHour).padStart(2, '0')}:00. No schedule was saved, approved, or dispatched.`,
+          timestamp: new Date().toISOString(),
+        });
       }
-      showToast(`AI Induction Plan executed for Period ${String(nextHour).padStart(2, '0')}:00.`);
+      showToast(`Simulated planning view advanced to Period ${String(nextHour).padStart(2, '0')}:00. No schedule was saved or dispatched.`);
     }, 400);
   };
 
-  // Simulate Operational Scenarios
-  const handleSimulateScenario = (scenario: 'surge' | 'breakdown' | 'normal') => {
-    if (scenario === 'breakdown') {
-      const target = fleet.find((t) => t.trainId === 'T-101');
-      if (target) {
-        const modified = { ...target, operationalReadiness: false, maintenanceStatus: 'DUE' as const };
-        updateTrainState(depot.id, modified);
-        showToast('Simulated unexpected technical defect on Train T-101. Re-running RL policy...');
-      }
-    } else if (scenario === 'surge') {
-      setSelectedHour(8); // Switch to 08:00 peak
-      showToast('Simulated 30% morning peak passenger surge. Quota increased to 15 train sets.');
-    } else {
-      // Normal schedule reset
-      seedInitialDepotData(depot.id);
-      showToast('Restored standard operational timetable baseline.');
+  const handleCreateSimulatedSchedule = async () => {
+    if (!firebaseAuthInitialized || !firebaseUser || !trustedDepotWriter) {
+      setScheduleWriteError('A Firebase-authenticated user with a trusted depot write claim is required. Demo profiles cannot save schedules.');
+      return;
+    }
+    setScheduleWritePending(true);
+    setScheduleWriteError(null);
+    try {
+      const result = await createSimulatedSchedule(depot.id, activeDecision, {
+        actorId: firebaseUser.uid,
+        actorLabel: firebaseUser.displayName ?? 'Firebase user',
+      });
+      setCurrentSchedule(result.schedule);
+      setScheduleVersions([result.version]);
+      showToast('Generated simulated schedule saved. It has not been approved or dispatched.');
+    } catch (error) {
+      setScheduleWriteError(error instanceof Error ? error.message : 'The simulated schedule could not be saved.');
+    } finally {
+      setScheduleWritePending(false);
     }
   };
 
-  // Handle Maintenance Diff Approval from OCR Scanner
-  const handleApplyUpdatesFromOCR = (
-    updatedFleet: TrainSet[],
-    report: MaintenanceReportRecord
+  const handleScheduleLifecycleAction = async (
+    action: ScheduleLifecycleAction,
+    details: { reviewNote?: string; rejectionReason?: string } = {},
   ) => {
-    if (currentUser) {
-      applyTrainDiffUpdates(depot.id, updatedFleet, currentUser.uid, report.fileName);
+    if (!firebaseAuthInitialized || !firebaseUser || !trustedDepotWriter || !currentSchedule) {
+      setScheduleWriteError('A Firebase-authenticated user with a trusted depot write claim is required. Demo profiles cannot change schedule records.');
+      return;
     }
-    setFleet(updatedFleet);
-    showToast(
-      `OCR Document "${report.fileName}" verified & approved! ${report.diffItems.length} train state changes persisted to Firestore.`
-    );
+    setScheduleWritePending(true);
+    setScheduleWriteError(null);
+    try {
+      const result = await transitionSimulatedSchedule(depot.id, currentSchedule.id, action, {
+        actorId: firebaseUser.uid,
+        actorLabel: firebaseUser.displayName ?? 'Firebase user',
+      }, {
+        ...details,
+        ...(action === 'REVISE' ? { revisedPlan: activeDecision } : {}),
+      });
+      setCurrentSchedule(result.schedule);
+      setScheduleVersions((previous) => [...previous.filter((item) => item.id !== result.version.id), result.version]
+        .sort((a, b) => a.versionNumber - b.versionNumber));
+      const success = action === 'APPROVE'
+        ? 'Simulated review marked approved. This is not authorization or dispatch.'
+        : action === 'REJECT'
+          ? 'Simulated review rejection saved with its reason.'
+          : action === 'REVISE'
+            ? 'New generated revision saved; prior review history remains preserved.'
+            : 'Simulated schedule submitted for review.';
+      showToast(success);
+    } catch (error) {
+      setScheduleWriteError(error instanceof Error ? error.message : 'The simulated review action could not be saved.');
+    } finally {
+      setScheduleWritePending(false);
+    }
+  };
+
+  // Simulate Operational Scenarios
+  const handleSimulateScenario = async (scenario: 'surge' | 'breakdown' | 'normal') => {
+    if (scenario === 'breakdown') {
+      const target = fleet.find((t) => t.trainId === 'T-101');
+      if (target) {
+        setFleet((previous) => previous.map((train) => train.trainId === target.trainId
+          ? { ...train, operationalReadiness: false, maintenanceStatus: 'DUE' }
+          : train));
+        showToast('Applied a local simulated defect to T-101. No Firestore fleet record was changed.');
+      }
+    } else if (scenario === 'surge') {
+      setDemandScenario('SURGE');
+      setSelectedHour(8); // Switch to 08:00 peak
+      showToast('Applied a 30% synthetic demand surge to the 08:00 forecast; train requirements were recalculated.');
+    } else {
+      // Normal schedule reset
+      setDemandScenario('BASELINE');
+      setFleet(INITIAL_DEMO_FLEET);
+      showToast('Restored the local synthetic fleet baseline.');
+    }
   };
 
   // Open Chatbot pre-populated with a confirmation query
@@ -189,15 +392,22 @@ export default function App() {
   };
 
   // Direct train state update from High Mileage radar
-  const handleUpdateTrainState = (updatedTrain: TrainSet) => {
-    updateTrainState(depot.id, updatedTrain);
+  const handleUpdateTrainState = async (updatedTrain: TrainSet): Promise<void> => {
+    if (!firebaseAuthInitialized || !firebaseUser || !trustedDepotWriter) {
+      throw new Error('A Firebase-authenticated user with a trusted depot write claim is required to update fleet records.');
+    }
+    await updateTrainState(depot.id, updatedTrain);
     setFleet((prev) => prev.map((t) => (t.id === updatedTrain.id ? updatedTrain : t)));
     showToast(`Updated ${updatedTrain.trainId}: Status ${updatedTrain.currentStatus}, Maint ${updatedTrain.maintenanceStatus}`);
   };
 
+  if (!firebaseAuthInitialized) {
+    return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600" role="status">Restoring Firebase sign-in state…</div>;
+  }
+
   // If not logged in, render LoginPage
   if (!currentUser) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+    return <LoginPage onLoginSuccess={handleLoginSuccess} authError={firebaseAuthError} />;
   }
 
   // If first login, render OnboardingWizard
@@ -206,7 +416,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-sky-50/40 to-indigo-50/30 text-slate-800 flex flex-col font-sans selection:bg-sky-200 selection:text-sky-900">
+      <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
       {/* Toast Notification */}
       {notification && (
         <div className="fixed top-20 right-6 z-50 bg-white/95 border border-sky-300 text-sky-900 px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 backdrop-blur-md animate-bounce">
@@ -216,101 +426,116 @@ export default function App() {
       )}
 
       {/* Top Application Header */}
-      <header className="sticky top-0 z-40 border-b border-sky-100 bg-white/90 backdrop-blur-md shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-sm">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8">
+          <div className="flex items-center justify-between min-h-[80px] gap-3 py-2">
             {/* Left: Brand Identity */}
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-sky-400 to-indigo-400 flex items-center justify-center shadow-md shadow-sky-200">
+            <div className="flex min-w-0 shrink-0 items-center gap-3">
+              <div className="h-10 w-10 rounded-xl bg-slate-900 flex items-center justify-center shadow-sm">
                 <Train className="h-5 w-5 text-white" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold tracking-tight text-base sm:text-lg text-slate-900">
+                    <span className="font-bold tracking-tight text-lg sm:text-xl text-slate-900">
                     MetroInduct<span className="text-sky-600">AI</span>
                   </span>
                   <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
                     {depot.code}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 hidden sm:block">
+                <p className="max-w-40 truncate text-xs text-slate-500 hidden sm:block" title={depot.name}>
                   {depot.name}
                 </p>
               </div>
             </div>
 
             {/* Middle: Desktop Navigation */}
-            <nav className="hidden md:flex items-center gap-1.5 bg-slate-100/70 p-1 rounded-xl border border-slate-200/80">
+            <nav aria-label="Main navigation" className="hidden xl:flex min-w-0 items-center justify-center gap-1">
               <button
                 onClick={() => setActiveTab('overview')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                aria-current={activeTab === 'overview' ? 'page' : undefined}
+                  className={`inline-flex items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-semibold border-b-2 transition ${
                   activeTab === 'overview'
-                    ? 'bg-white text-sky-900 shadow-xs border border-sky-200 font-bold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    ? 'border-blue-600 text-blue-700'
+                    : 'border-transparent text-slate-600 hover:text-slate-950'
                 }`}
               >
-                Dashboard & Induction
+                <LayoutDashboard className="h-3.5 w-3.5" /> Dashboard
               </button>
               <button
                 onClick={() => setActiveTab('fleet')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                aria-current={activeTab === 'fleet' ? 'page' : undefined}
+                  className={`inline-flex items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-semibold border-b-2 transition ${
                   activeTab === 'fleet'
-                    ? 'bg-white text-sky-900 shadow-xs border border-sky-200 font-bold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    ? 'border-blue-600 text-blue-700'
+                    : 'border-transparent text-slate-600 hover:text-slate-950'
                 }`}
               >
-                Fleet Telemetry ({fleet.length})
+                <TrainFront className="h-3.5 w-3.5" /> Fleet <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px]">{fleet.length}</span>
               </button>
               <button
                 onClick={() => setActiveTab('ablation')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                aria-current={activeTab === 'ablation' ? 'page' : undefined}
+                  className={`inline-flex items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-semibold border-b-2 transition ${
                   activeTab === 'ablation'
-                    ? 'bg-white text-sky-900 shadow-xs border border-sky-200 font-bold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    ? 'border-blue-600 text-blue-700'
+                    : 'border-transparent text-slate-600 hover:text-slate-950'
                 }`}
               >
-                Scientific Ablation & Benchmarks
+                <FlaskConical className="h-3.5 w-3.5" /> Benchmarks
               </button>
               <button
                 onClick={() => setActiveTab('reports')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition ${
+                aria-current={activeTab === 'reports' ? 'page' : undefined}
+                  className={`inline-flex items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-semibold border-b-2 transition ${
                   activeTab === 'reports'
-                    ? 'bg-white text-sky-900 shadow-xs border border-sky-200 font-bold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    ? 'border-blue-600 text-blue-700'
+                    : 'border-transparent text-slate-600 hover:text-slate-950'
                 }`}
               >
-                Reports & PDF Export
+                <FileBarChart className="h-3.5 w-3.5" /> Reports
+              </button>
+              <button
+                onClick={() => setActiveTab('demandData')}
+                aria-current={activeTab === 'demandData' ? 'page' : undefined}
+                  className={`inline-flex items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm font-semibold border-b-2 transition ${
+                  activeTab === 'demandData'
+                    ? 'border-blue-600 text-blue-700'
+                    : 'border-transparent text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                <Database className="h-3.5 w-3.5" /> Demand data
               </button>
             </nav>
 
             {/* Right: Operational Actions & User Profile */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               {/* PDF Quick Export Button */}
               <button
                 onClick={() => setActiveTab('reports')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition"
+                className="hidden xl:flex items-center gap-1.5 whitespace-nowrap px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
                 title="Export Induction & Fleet PDF Report"
               >
                 <FileText className="h-3.5 w-3.5 text-sky-600" />
-                <span className="hidden xl:inline">Export PDF</span>
+                <span className="hidden 2xl:inline">Export PDF</span>
               </button>
               {/* OCR Scanner Trigger */}
               <button
                 onClick={() => setIsScannerOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition"
+                className="hidden xl:flex items-center gap-1.5 whitespace-nowrap px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
               >
                 <Scan className="h-3.5 w-3.5 text-sky-600" />
-                <span className="hidden sm:inline">OCR Ingest Report</span>
+                <span className="hidden 2xl:inline">OCR Ingest Report</span>
               </button>
 
-              {/* AI Chatbot Confirmation Trigger */}
+              {/* Local MetroInductAI Agent Trigger */}
               <button
                 onClick={() => setIsChatbotOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 transition cursor-pointer"
-                title="Ask AI Chatbot to confirm doubts regarding application, maintenance & induction"
+                className="hidden xl:flex items-center gap-1.5 whitespace-nowrap px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                title="Ask the local MetroInductAI agent"
               >
                 <Bot className="h-3.5 w-3.5 text-purple-600" />
-                <span className="hidden sm:inline">AI Chatbot</span>
+                <span className="hidden 2xl:inline">AI Agent</span>
               </button>
 
               {/* User Dropdown / Logout */}
@@ -319,8 +544,8 @@ export default function App() {
                   <span className="text-xs font-bold text-slate-800 block leading-tight">
                     {currentUser.displayName}
                   </span>
-                  <span className="text-[10px] text-sky-700 font-mono">
-                    {currentUser.role === 'ROLE_ADMIN' ? 'Administrator' : 'Depot Manager'}
+                  <span className="text-[10px] text-amber-700 font-medium">
+                    {firebaseUser ? (trustedDepotWriter ? 'FIREBASE · WRITE CLAIM' : 'FIREBASE · READ ONLY') : 'LOCAL DEMO · NOT SIGNED IN'}
                   </span>
                 </div>
                 <button
@@ -335,7 +560,7 @@ export default function App() {
               {/* Mobile menu button */}
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="p-2 md:hidden text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
+                className="p-2 xl:hidden text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
               >
                 {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
@@ -345,49 +570,67 @@ export default function App() {
 
         {/* Mobile Navigation Dropdown */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-b border-sky-100 bg-white px-4 py-3 space-y-1">
+          <div className="xl:hidden border-b border-sky-100 bg-white px-4 py-3 space-y-1">
             <button
               onClick={() => {
                 setActiveTab('overview');
                 setMobileMenuOpen(false);
               }}
-              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-sky-50"
+              aria-current={activeTab === 'overview' ? 'page' : undefined}
+              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${activeTab === 'overview' ? 'bg-blue-50 text-blue-900' : 'text-slate-700 hover:bg-slate-50'}`}
             >
-              Dashboard & Induction
+              <LayoutDashboard className="mr-2 inline h-4 w-4" /> Dashboard
             </button>
             <button
               onClick={() => {
                 setActiveTab('fleet');
                 setMobileMenuOpen(false);
               }}
-              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-sky-50"
+              aria-current={activeTab === 'fleet' ? 'page' : undefined}
+              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${activeTab === 'fleet' ? 'bg-blue-50 text-blue-900' : 'text-slate-700 hover:bg-slate-50'}`}
             >
-              Fleet Telemetry
+              <TrainFront className="mr-2 inline h-4 w-4" /> Fleet ({fleet.length})
             </button>
             <button
               onClick={() => {
                 setActiveTab('ablation');
                 setMobileMenuOpen(false);
               }}
-              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-sky-50"
+              aria-current={activeTab === 'ablation' ? 'page' : undefined}
+              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${activeTab === 'ablation' ? 'bg-blue-50 text-blue-900' : 'text-slate-700 hover:bg-slate-50'}`}
             >
-              Scientific Ablation & Benchmarks
+              <FlaskConical className="mr-2 inline h-4 w-4" /> Benchmarks
             </button>
             <button
               onClick={() => {
                 setActiveTab('reports');
                 setMobileMenuOpen(false);
               }}
-              className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-sky-50"
+              aria-current={activeTab === 'reports' ? 'page' : undefined}
+              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${activeTab === 'reports' ? 'bg-blue-50 text-blue-900' : 'text-slate-700 hover:bg-slate-50'}`}
             >
-              Reports & PDF Export
+              <FileBarChart className="mr-2 inline h-4 w-4" /> Reports
+            </button>
+            <button
+              onClick={() => {
+                setActiveTab('demandData');
+                setMobileMenuOpen(false);
+              }}
+              aria-current={activeTab === 'demandData' ? 'page' : undefined}
+              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold ${activeTab === 'demandData' ? 'bg-blue-50 text-blue-900' : 'text-slate-700 hover:bg-slate-50'}`}
+            >
+              <Database className="mr-2 inline h-4 w-4" /> Demand data
             </button>
           </div>
         )}
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+      <main className="flex-1 max-w-[1720px] w-full mx-auto px-5 sm:px-8 xl:px-10 py-7 sm:py-9 space-y-7">
+        <div className={`rounded-xl border px-4 py-3 text-xs ${fleetDataStatus === 'VERIFIED' ? 'border-sky-200 bg-sky-50 text-sky-900' : 'border-amber-300 bg-amber-50 text-amber-950'}`} role="status">
+          <strong>Fleet data: {getFleetDataStatusLabel(fleetDataStatus)}.</strong>{' '}
+          {getFleetDataStatusNotice(fleetDataStatus)}
+        </div>
         {/* TAB 1: OVERVIEW & INDUCTION OUTPUT */}
         {activeTab === 'overview' && (
           <div className="space-y-6">
@@ -404,6 +647,7 @@ export default function App() {
             <HighMileageModule
               fleet={fleet}
               depot={depot}
+              canUpdateFleet={Boolean(firebaseUser && trustedDepotWriter)}
               onUpdateTrainState={handleUpdateTrainState}
               onOpenChatbotWithQuery={handleOpenChatbotWithQuery}
             />
@@ -420,8 +664,15 @@ export default function App() {
               decision={activeDecision}
               currentCycle={activeCycle}
               fleet={fleet}
+              schedule={currentSchedule}
+              scheduleVersions={scheduleVersions}
+              scheduleWritePending={scheduleWritePending}
+              canPersistSchedule={Boolean(firebaseUser && trustedDepotWriter)}
+              scheduleWriteError={scheduleWriteError}
+              onCreateSchedule={() => void handleCreateSimulatedSchedule()}
+              onScheduleAction={(action, details) => void handleScheduleLifecycleAction(action, details)}
               onExecuteNextPeriod={handleExecuteNextPeriod}
-              onSimulateScenario={handleSimulateScenario}
+              onSimulateScenario={(scenario) => void handleSimulateScenario(scenario)}
               isSimulating={isSimulating}
               onOpenReports={() => setActiveTab('reports')}
             />
@@ -437,9 +688,6 @@ export default function App() {
                   <Train className="h-5 w-5 text-sky-600" />
                   Depot Fleet Telemetry & Physical Status
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Real-time synchronization with Cloud Firestore. Updates instantly upon OCR report verification.
-                </p>
               </div>
               <button
                 onClick={() => setIsScannerOpen(true)}
@@ -532,99 +780,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: SCIENTIFIC ABLATION & BENCHMARKS in Pastel Style */}
-        {activeTab === 'ablation' && (
-          <div className="rounded-2xl bg-white/95 border border-purple-100 p-6 shadow-sm shadow-purple-100/50 space-y-6">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-50 border border-purple-200 text-purple-800 text-xs font-semibold mb-2">
-                <Cpu className="h-3.5 w-3.5 text-purple-600" />
-                <span>Academic Major-Project Benchmark</span>
-              </div>
-              <h2 className="text-xl font-bold text-slate-900">
-                Ablation Study: Baseline Architectures vs. Proposed System
-              </h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Scientific comparison across demand satisfaction, future fleet depletion risk, mileage balance, and look-ahead reward.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              {[
-                {
-                  name: 'A. Fixed Timetable',
-                  desc: 'Static schedule, ignores live passenger surge and wear',
-                  met: '74.2%',
-                  deficitRisk: 'High (4.2 trains)',
-                  wearVar: 'High (+38%)',
-                  reward: '-420 pts',
-                },
-                {
-                  name: 'B. Rule-Based Greedy',
-                  desc: 'Selects any available train without look-ahead',
-                  met: '88.5%',
-                  deficitRisk: 'Moderate (2.1 trains)',
-                  wearVar: 'Moderate',
-                  reward: '+110 pts',
-                },
-                {
-                  name: 'C. RL (No Look-Ahead)',
-                  desc: 'Optimizes current step only, blind to t+1',
-                  met: '92.1%',
-                  deficitRisk: 'Moderate (1.8 trains)',
-                  wearVar: 'Low',
-                  reward: '+340 pts',
-                },
-                {
-                  name: 'D. Full Proposed System',
-                  desc: 'XGBoost + Service Agent + Fleet Agent + RL + Look-Ahead',
-                  met: '98.9%',
-                  deficitRisk: 'Zero (0.0 trains)',
-                  wearVar: 'Minimized (-62%)',
-                  reward: '+890 pts',
-                  highlight: true,
-                },
-              ].map((bench, i) => (
-                <div
-                  key={i}
-                  className={`p-4 rounded-xl border flex flex-col justify-between transition ${
-                    bench.highlight
-                      ? 'bg-gradient-to-br from-sky-50 via-indigo-50/40 to-white border-sky-300 ring-2 ring-sky-200 shadow-sm'
-                      : 'bg-slate-50/70 border-slate-200'
-                  }`}
-                >
-                  <div>
-                    <h3 className={`text-sm font-bold ${bench.highlight ? 'text-sky-900 font-extrabold' : 'text-slate-800'}`}>
-                      {bench.name}
-                    </h3>
-                    <p className="text-[11px] text-slate-500 mt-1 mb-3">{bench.desc}</p>
-                    <div className="space-y-1.5 text-xs text-slate-600">
-                      <div className="flex justify-between">
-                        <span>Demand Met:</span>
-                        <span className="font-bold text-slate-900">{bench.met}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Downstream Risk:</span>
-                        <span className={bench.highlight ? 'text-emerald-700 font-bold' : 'text-rose-700 font-semibold'}>
-                          {bench.deficitRisk}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Mileage Variance:</span>
-                        <span className="text-slate-700">{bench.wearVar}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-slate-200/80 flex justify-between text-xs font-mono font-bold">
-                    <span className="text-slate-500 font-sans text-[11px]">Reward Score:</span>
-                    <span className={bench.highlight ? 'text-sky-700' : 'text-slate-600'}>
-                      {bench.reward}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {activeTab === 'ablation' && <ScientificBenchmarks />}
 
         {/* TAB 4: ADMINISTRATIVE REPORTS & PDF EXPORT */}
         {activeTab === 'reports' && (
@@ -634,27 +790,24 @@ export default function App() {
             decision={activeDecision}
             currentCycle={activeCycle}
             currentUser={currentUser}
+            canPersistAudit={Boolean(firebaseUser && trustedDepotWriter)}
           />
         )}
+
+        {/* Keep this local import session mounted while users visit other tabs. */}
+        <div className={activeTab === 'demandData' ? '' : 'hidden'}>
+          <HistoricalDemandDataPage />
+        </div>
       </main>
 
-      {/* Document Scanner & OCR Ingestion Modal */}
+      {/* Document CSV Preview Modal */}
       <DocumentScannerModal
         isOpen={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}
         currentFleet={fleet}
-        onApplyUpdates={handleApplyUpdatesFromOCR}
-        currentUserId={currentUser.uid}
-        depotId={depot.id}
-      />
-
-      {/* Grounded AI Assistant Drawer */}
-      <AIAssistantDrawer
-        isOpen={isAssistantOpen}
-        onClose={() => setIsAssistantOpen(false)}
-        fleet={fleet}
-        decision={activeDecision}
-        currentCycle={activeCycle}
+        onUnsavedReviewsChange={setHasUnsavedPdfReviews}
+        firebaseAuthReady={firebaseAuthInitialized}
+        firebaseReviewerUid={firebaseUser?.uid ?? null}
       />
 
       {/* AI Operational Confirmation Chatbot */}
@@ -662,25 +815,20 @@ export default function App() {
         isOpen={isChatbotOpen}
         onClose={() => setIsChatbotOpen(false)}
         onOpen={() => setIsChatbotOpen(true)}
-        fleet={fleet}
-        decision={activeDecision}
-        currentCycle={activeCycle}
-        depot={depot}
         initialQuery={chatbotInitialQuery}
         onClearInitialQuery={() => setChatbotInitialQuery(null)}
       />
 
-      {/* Footer in gentle pastel tones */}
-      <footer className="border-t border-slate-200/80 bg-white/80 py-4 text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <footer className="border-t border-slate-200 bg-white py-4 text-xs text-slate-500">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 xl:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div>
             AI-Driven Train Induction Planning & Scheduling &bull; Final-Year Major Project
           </div>
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1 text-emerald-700 font-mono font-medium">
-              <Database className="h-3.5 w-3.5" /> Cloud Firestore: Connected
+              <ShieldCheck className="h-3.5 w-3.5" /> Depot writes require trusted role claims
             </span>
-            <span className="text-slate-500">PPO / Masked RL + XGBoost</span>
+            <span className="text-slate-500">Synthetic baseline • rule-based allocation</span>
           </div>
         </div>
       </footer>

@@ -20,10 +20,29 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Only trusted Firebase custom claims grant operational write access.
+    // Client-selected demo roles and Google sign-in alone do not satisfy this.
+    function canWriteDepot(depotId) {
+      return isSignedIn() && (
+        request.auth.token.role == 'SYSTEM_ADMIN' ||
+        (request.auth.token.role == 'DEPOT_MANAGER'
+          && request.auth.token.depotId == depotId)
+      );
+    }
+
+    function canReadDepot(depotId) {
+      return isSignedIn() && (
+        request.auth.token.role == 'SYSTEM_ADMIN' ||
+        (request.auth.token.role == 'DEPOT_MANAGER'
+          && request.auth.token.depotId == depotId)
+      );
+    }
+
     // User collection
     match /users/{userId} {
       allow get: if isSignedIn() && (isOwner(userId) || resource.data.uid == request.auth.uid);
-      allow list: if isSignedIn();
+      // No current client workflow lists profile documents; prevent profile enumeration.
+      allow list: if false;
       allow create: if isSignedIn() && isOwner(userId);
       allow update: if isSignedIn() && isOwner(userId);
       allow delete: if false;
@@ -31,29 +50,134 @@ service cloud.firestore {
 
     // Depots and sub-collections
     match /depots/{depotId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow read: if canReadDepot(depotId);
+      allow write: if canWriteDepot(depotId);
 
       match /trains/{trainId} {
-        allow read: if isSignedIn();
-        allow write: if isSignedIn();
+        allow read: if canReadDepot(depotId);
+        allow write: if canWriteDepot(depotId);
       }
 
       match /reports/{reportId} {
-        allow read: if isSignedIn();
-        allow write: if isSignedIn();
+        allow read: if canReadDepot(depotId);
+        allow write: if canWriteDepot(depotId);
       }
 
       match /decisions/{decisionId} {
-        allow read: if isSignedIn();
-        allow write: if isSignedIn();
+        allow read: if canReadDepot(depotId);
+        allow write: if canWriteDepot(depotId);
+      }
+
+      // Simulated schedule lifecycle. Version snapshots can be created once but never edited or deleted.
+      match /schedules/{scheduleId} {
+        allow read: if canReadDepot(depotId);
+        allow create: if canWriteDepot(depotId)
+          && isValidId(scheduleId)
+          && request.resource.data.keys().hasOnly([
+            'id', 'depotId', 'currentVersionId', 'currentVersionNumber', 'currentStatus',
+            'createdAt', 'updatedAt', 'createdBy', 'simulated'
+          ])
+          && request.resource.data.id == scheduleId
+          && request.resource.data.depotId == depotId
+          && request.resource.data.simulated == true
+          && request.resource.data.currentStatus in ['GENERATED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED'];
+        allow update: if canWriteDepot(depotId)
+          && resource.data.simulated == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'currentVersionId', 'currentVersionNumber', 'currentStatus', 'updatedAt'
+          ])
+          && request.resource.data.currentStatus in ['GENERATED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED'];
+        allow delete: if false;
+
+        match /versions/{versionId} {
+          allow read: if canReadDepot(depotId);
+          allow create: if canWriteDepot(depotId)
+            && request.resource.data.keys().hasOnly([
+              'id', 'scheduleId', 'depotId', 'versionNumber', 'status', 'action', 'plan', 'actor',
+              'createdAt', 'parentVersionId', 'reviewNote', 'rejectionReason', 'changedPlanFields', 'simulated'
+            ])
+            && request.resource.data.id == versionId
+            && request.resource.data.scheduleId == scheduleId
+            && request.resource.data.depotId == depotId
+            && request.resource.data.versionNumber is int
+            && request.resource.data.status in ['GENERATED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED']
+            && request.resource.data.simulated == true;
+          allow update, delete: if false;
+        }
       }
     }
 
     // Audit logs
+    // Personal PDF review records are scoped by authenticated UID in the path,
+    // so owners can safely read a missing finding before its first creation.
+    // These simulated records are not verified fleet data.
+    match /users/{userId}/maintenanceReviews/{reviewId} {
+      function validReviewRecord() {
+        return request.resource.data.keys().hasOnly([
+            'id', 'documentHash', 'fileName', 'trainId', 'field', 'originalExtractedValue',
+            'correctedValue', 'sourceText', 'pageNumber', 'reviewStatus', 'reviewerId',
+            'reviewedAt', 'createdAt', 'updatedAt', 'verificationStatus'
+          ])
+          && request.resource.data.id == reviewId
+          && reviewId.matches('^[a-f0-9]{64}$')
+          && request.resource.data.documentHash.matches('^[a-f0-9]{64}$')
+          && request.resource.data.fileName is string
+          && request.resource.data.fileName.size() > 0
+          && request.resource.data.fileName.size() <= 500
+          && (request.resource.data.trainId == null || request.resource.data.trainId is string)
+          && request.resource.data.field in ['trainId', 'mileage', 'maintenanceDescription', 'cleaningStatus', 'operationalReadiness']
+          && request.resource.data.originalExtractedValue is string
+          && request.resource.data.originalExtractedValue.size() <= 50000
+          && (request.resource.data.correctedValue == null || (request.resource.data.correctedValue is string && request.resource.data.correctedValue.size() <= 5000))
+          && request.resource.data.sourceText is string
+          && request.resource.data.sourceText.size() <= 10000
+          && request.resource.data.pageNumber is int
+          && request.resource.data.pageNumber > 0
+          && request.resource.data.reviewStatus in ['ACCEPTED', 'REJECTED', 'NEEDS_CORRECTION']
+          && request.resource.data.reviewerId == request.auth.uid
+          && request.resource.data.verificationStatus == 'UNVERIFIED'
+          && request.resource.data.reviewedAt is timestamp
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.updatedAt is timestamp;
+      }
+
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && validReviewRecord()
+        && request.resource.data.reviewerId == userId;
+      allow update: if isOwner(userId)
+        && validReviewRecord()
+        && request.resource.data.reviewerId == userId
+        && request.resource.data.reviewerId == resource.data.reviewerId
+        && request.resource.data.documentHash == resource.data.documentHash
+        && request.resource.data.fileName == resource.data.fileName
+        && request.resource.data.trainId == resource.data.trainId
+        && request.resource.data.field == resource.data.field
+        && request.resource.data.originalExtractedValue == resource.data.originalExtractedValue
+        && request.resource.data.sourceText == resource.data.sourceText
+        && request.resource.data.pageNumber == resource.data.pageNumber
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'correctedValue', 'reviewStatus', 'reviewedAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
     match /auditLogs/{logId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow read: if canReadDepot(resource.data.depotId);
+      allow create: if isSignedIn()
+        && canWriteDepot(request.resource.data.depotId)
+        && request.resource.data.keys().hasOnly(['id', 'userId', 'depotId', 'action', 'details', 'timestamp'])
+        && request.resource.data.id == logId
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.depotId is string
+        && request.resource.data.action is string
+        && request.resource.data.action.size() > 0
+        && request.resource.data.action.size() <= 128
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 5000
+        && request.resource.data.timestamp is string
+        && request.resource.data.timestamp.size() <= 64;
       allow update, delete: if false;
     }
   }
