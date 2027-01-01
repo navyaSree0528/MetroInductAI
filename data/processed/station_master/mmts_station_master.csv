@@ -1,0 +1,27 @@
+station_id,station_name,station_code,latitude,longitude,railway_division,source_reference,verification_status
+MMTS-ST-001,Falaknuma,FM,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-002,Huppuguda,HPG,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-003,Yakutpura,YKA,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-004,Dabirpura,DQR,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-005,Malakpet,MXT,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-006,Kacheguda,KCG,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-007,Vidyanagar,VAR,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-008,Jamai Osmania,JOO,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-009,Arts college,ATC,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-010,Sitafalmandi,STPD,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-011,Secunderabad Jn.,SC,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-012,James street,JET,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-013,Sanjeevaiah park,SJVP,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-014,Begumpet,BMT,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-015,N.C. Hospital,NCHS,,,,mmts_timetable_2021.pdf pp.2-4,MANUAL_VERIFICATION
+MMTS-ST-016,Fatehnagar,FNB,,,,mmts_timetable_2021.pdf pp.2-4,MANUAL_VERIFICATION
+MMTS-ST-017,Bharatnagar,BTNR,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-018,Borabanda,BRBD,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-019,Hitech city,HTCY,,,,mmts_timetable_2021.pdf pp.2-4,MANUAL_VERIFICATION
+MMTS-ST-020,Hafizpeta,HFZ,,,,mmts_timetable_2021.pdf pp.2-4,MANUAL_VERIFICATION
+MMTS-ST-021,Chandanagar,CDNR,,,,mmts_timetable_2021.pdf p.2,TRANSCRIBED_HISTORICAL
+MMTS-ST-022,Lingampalli,LPI,,,,mmts_timetable_2021.pdf pp.2-4,MANUAL_VERIFICATION
+MMTS-ST-023,Necklace Road,NLRD,,,,mmts_timetable_2021.pdf p.3,TRANSCRIBED_HISTORICAL
+MMTS-ST-024,Khairatabad,KQD,,,,mmts_timetable_2021.pdf p.3,TRANSCRIBED_HISTORICAL
+MMTS-ST-025,Lakdi Ka Pul,LKPL,,,,mmts_timetable_2021.pdf p.3,TRANSCRIBED_HISTORICAL
+MMTS-ST-026,Hyderabad,HYB,,,,mmts_timetable_2021.pdf p.3,TRANSCRIBED_HISTORICAL

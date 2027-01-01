@@ -1,0 +1,104 @@
+{
+  "dataset_id": "DATASET_03",
+  "data_provenance": "SYNTHETIC",
+  "training_mode": "MMTS_SYNTHETIC_STATION_ACTIVITY_EXPERIMENTAL",
+  "eligibility_policy": "SYNTHETIC_PIPELINE_DEVELOPMENT",
+  "status": "SYNTHETIC_PIPELINE_TRAINING_COMPLETED",
+  "model_trained": true,
+  "prototype_training_eligible": false,
+  "run_directory": "ml/experiments/mmts_synthetic/mmts_synth_run_20261230T170546Z_9edbf1f1",
+  "run_id": "mmts_synth_run_20261230T170546Z_9edbf1f1",
+  "report_path": "ml/experiments/mmts_synthetic/mmts_synth_run_20261230T170546Z_9edbf1f1/report.json",
+  "target": "total_station_activity",
+  "target_unit": "simulated station passenger activity per station-hour; not onboard occupancy",
+  "forecast_horizon": "one hour ahead per station series; no recursive 24-hour forecast",
+  "dataset_sha256": "eb649a3d07d019e5ed82f50c641642ae47274aa57088924ad9cadc922da0fbff",
+  "dataset_table_sha256": {
+    "synthetic_station_demand.csv": "eb649a3d07d019e5ed82f50c641642ae47274aa57088924ad9cadc922da0fbff",
+    "synthetic_od_demand.csv": "e68b9b6218664d0e760a832ee81cbc2a7f16b4216217f32c36e87679e8919f26",
+    "synthetic_section_loads.csv": "601ff6ee2c00b09e0bf547d25a91150309ead6a34637d651a1618d787a14ed93"
+  },
+  "random_seed": 20250303,
+  "model_artifact": "xgboost_model.json",
+  "split": {
+    "total_row_count": 683904,
+    "total_unique_timestamp_count": 26304,
+    "requested_train_proportion": 0.7,
+    "requested_validation_proportion": 0.15,
+    "requested_test_proportion": 0.15,
+    "train": {
+      "row_count": 478712,
+      "unique_timestamp_count": 18412,
+      "start_timestamp": "2022-12-31T18:30:00.000Z",
+      "end_timestamp": "2025-02-05T21:30:00.000Z",
+      "actual_row_proportion": 0.6999695863746959,
+      "actual_timestamp_proportion": 0.6999695863746959
+    },
+    "validation": {
+      "row_count": 102596,
+      "unique_timestamp_count": 3946,
+      "start_timestamp": "2025-02-05T22:30:00.000Z",
+      "end_timestamp": "2025-07-20T07:30:00.000Z",
+      "actual_row_proportion": 0.15001520681265207,
+      "actual_timestamp_proportion": 0.15001520681265207
+    },
+    "test": {
+      "row_count": 102596,
+      "unique_timestamp_count": 3946,
+      "start_timestamp": "2025-07-20T08:30:00.000Z",
+      "end_timestamp": "2025-12-31T17:30:00.000Z",
+      "actual_row_proportion": 0.15001520681265207,
+      "actual_timestamp_proportion": 0.15001520681265207
+    }
+  },
+  "evaluation_details_artifact": "synthetic_evaluation_details.json",
+  "synthetic_pipeline_gate": {
+    "status": "SYNTHETIC_PIPELINE_CHECKS_PASSED",
+    "synthetic_pipeline_training_eligible": true,
+    "prototype_training_eligible": false,
+    "reasons": [],
+    "station_aware_flags_retained": 10062,
+    "scope": "SYNTHETIC_PIPELINE_DEVELOPMENT_ONLY"
+  },
+  "metrics": {
+    "evaluation_rows": 102596,
+    "baseline": {
+      "evaluation_row_count": 102596,
+      "mae": 9.577971107399021,
+      "rmse": 13.532920509262143,
+      "wape_percent": 13.132028138342319,
+      "mape_percent": 22.133282866187137,
+      "mape_zero_target_exclusion_count": 114,
+      "mape_evaluation_row_count": 102482
+    },
+    "xgboost": {
+      "evaluation_row_count": 102596,
+      "mae": 6.294541484661523,
+      "rmse": 8.717074001753991,
+      "wape_percent": 8.630230240586432,
+      "mape_percent": 16.954241287622256,
+      "mape_zero_target_exclusion_count": 114,
+      "mape_evaluation_row_count": 102482
+    },
+    "difference_xgboost_minus_baseline": {
+      "mae": {
+        "model_minus_baseline": -3.283429622737498,
+        "percent_improvement": 34.281055830300375
+      },
+      "rmse": {
+        "model_minus_baseline": -4.815846507508152,
+        "percent_improvement": 35.586158244350216
+      },
+      "wape_percent": {
+        "model_minus_baseline": -4.501797897755887,
+        "percent_improvement": 34.28105583030039
+      },
+      "mape_percent": {
+        "model_minus_baseline": -5.179041578564881,
+        "percent_improvement": 23.399337594319853
+      }
+    },
+    "zero_actual_rows_excluded_from_mape": 114
+  },
+  "reported_at_utc": "2026-12-30T17:05:55+00:00"
+}

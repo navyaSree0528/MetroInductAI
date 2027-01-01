@@ -1,0 +1,61 @@
+# Dataset 10 — Train Load and Section Occupancy Source Audit
+
+**Project:** RailSync — Hyderabad MMTS Train Induction Planning and Scheduling
+**Audit scope:** Repository inspection only. No datasets or application code were changed and no load observations were generated.
+
+## Executive finding
+
+The repository contains no source-backed Hyderabad MMTS train-wise onboard loads, coach occupancy, or observed section passenger loads. Dataset 03 does contain a large `synthetic_section_loads.csv`, but its values are explicitly independent hypothetical simulations, not observed trains or MMTS services. The application also contains a demo telemetry calculation that derives illustrative occupancy values from synthetic demand and configured capacity assumptions; these are not measurements. No genuine MMTS load factor or crowding report was found.
+
+The available data therefore does not support a genuine Dataset 10 observation table or an operational occupancy forecast. The header-only MMTS import template and typed contracts can support future review once an authoritative source is obtained.
+
+## Repository source inventory
+
+| Source/artifact | Publisher or origin; geography | Date/coverage | Classification and reliability | Dataset 10 relevance |
+|---|---|---|---|---|
+| `data/processed/passenger_demand/synthetic/synthetic_section_loads.csv` | RailSync Dataset 03 generator; IDs and section sequence refer to historical Hyderabad MMTS Dataset 01/02 structure | Synthetic hourly records, 2023-01-01 through 2025-12-31, Asia/Kolkata; 1,736,064 rows | **Synthetic**, reproducible with configured seed `20250303`; not an SCR measurement source | Section-level hypothetical load scenarios only. No train number, trainset, coach, actual service, or observed measurement is represented. |
+| `data/processed/passenger_demand/synthetic/synthetic_station_demand.csv` | RailSync Dataset 03 generator; MMTS station IDs | Same synthetic period; 683,904 station-hour records | **Synthetic** station activity; source docs explicitly say not onboard occupancy, ticket sales, or actual system totals | Not a load source. Station entries/activity cannot be re-labelled as passengers aboard a train. |
+| `data/processed/passenger_demand/synthetic/synthetic_od_demand.csv` | RailSync Dataset 03 generator; route-order-compatible pairs drawn from historical Dataset 02 sequences | Same synthetic period; 315,648 records | **Synthetic** OD scenarios. Counts are independently generated and are not derived from station in/out values | Not observed journeys or observed train/section loads; does not identify a train or coach. |
+| `data/processed/passenger_demand/synthetic/simulation_parameters.json`, `dataset_03_summary.json`, `dataset_03_validation_report.md`, `dataset_03_documentation.md` | RailSync generated metadata/docs | Dataset 03 version `MMTS_SYNTHETIC_DEMAND_V1`; seed and counts recorded | Reliable for describing the generator and its own validation, not for asserting railway facts | Establish synthetic provenance and limitations. The section-load generator uses an assumed capacity of 900 passengers; this is a simulation parameter, not an MMTS capacity specification. |
+| `data/templates/mmts/passenger_observations.csv`, `data/templates/mmts/DATA_DICTIONARY.md`, `data/templates/mmts/README.md` | RailSync template and import documentation | Header-only template; no observation rows | **Template**, not data | Defines separate measures for station entry/exit, OD journey, segment load, and train onboard load. Requires source references and explicit interval semantics. |
+| `data/templates/mmts/SOURCE_INVENTORY.md` | Repository source inventory | Sources checked as documented in the file | Project audit record; scope is repository/source checks, not proof no source exists elsewhere | Reports no verified MMTS passenger/load source found and keeps HMRL GTFS separate. |
+| `data/processed/route_sections/mmts_route_sections_final.csv` and Dataset 02 documentation | Project extraction from historical SCR timetable sequence | Historical route sequences; 66 project-assigned consecutive stop pairs; no verified section distances | Historical timetable sequence evidence, not load evidence or a physical engineering-section register | Provides candidate section keys for future source matching only. It does not establish loads, current operation, or unique track segments. |
+| `data/raw/hmrl_gtfs/2026-12-01` | Open Data Telangana/HMRL GTFS snapshot; Hyderabad Metro Rail | Snapshot metadata dated 2026-12-01; service validity stated in feed metadata | **HMRL/metro**, separate railway system; not MMTS | Excluded. Network and timetable fields do not provide MMTS occupancy. |
+| `src/services/ticketService.ts`, `src/types/index.ts`, `src/components/TicketBookingRushModule.tsx` | Application demo logic | Computed at runtime from supplied planning inputs | **Illustrative application telemetry**, not a data source or observed record | `computeTicketRushTelemetry` labels its result deterministic demo telemetry. It starts from supplied synthetic demand, applies a minimum of 300, distributes it across deployed IDs with a fixed share pattern, and calculates occupancy against configured capacity. The component has an occupancy presentation, but the source values remain derived/demo values. `src/App.tsx` imports the component and computes telemetry; no source-backed MMTS observation is thereby created. |
+| `src/types/mmtsRailwayData.ts` and `src/services/mmtsRailwayDataImport.ts` | Application import contract and preview validator | Current source code | **Schema/validation only**; import preview leaves records unverified and non-persisted | Has `SEGMENT_LOAD` and `TRAIN_ONBOARD_LOAD` measures, with route/section+direction or trainset references respectively. It validates structure and references when supplied; it does not establish factual truth or source authority. |
+| `src/types/hyderabadDemand.ts`, `src/services/hyderabadDemandPlanningIntegration.ts`, `src/services/demandRequirementService.ts` | Planning contracts/services | Current source code | **Planning safeguards/assumption calculations**, not load records | The integration explicitly blocks station-entry forecasts from planning because there is no validated conversion to train-load-window demand. Requirement calculations consume a compatible load-window measure and configured capacity assumptions, not measured occupancy. |
+| XGBoost inference and evaluation artifacts under `ml/` | Existing station/route-series forecasting pipeline | Forecast horizon is one hour ahead per station/route series in current contract | Forecasted station entries, not MMTS onboard observations; source provenance/quality limitations are separately documented | Not a train, coach, or observed section-load source. It cannot be used as an occupancy measurement. |
+| Dataset 05 historical MMTS timetable files/reports | Historical SCR timetable extraction dated 2021-10-22, with independently documented unresolved code cases | Scheduled historical stop times | **Official historical timetable evidence**, not actual-running or passenger-load observations | Contains service/stop schedule context only. Timetable time or service identity does not establish passenger count, occupancy, or load factor. |
+
+## Search result by requested observation class
+
+| Observation class | Repository finding | Status |
+|---|---|---|
+| Train-wise passenger load / onboard counts | No source-backed MMTS records identified. Demo `TrainTicketStatus` is calculated from synthetic demand and configured capacity. | Not available as genuine data |
+| Coach-wise occupancy | No source-backed MMTS records, coach counts paired with passenger counts, or coach occupancy observations identified. | Not available |
+| Section-wise passenger count | Dataset 03 section scenarios exist, but each is synthetic and independent of an actual service. Dataset 02 section IDs are project-assigned adjacent timetable-stop pairs. | Synthetic only; no observed load |
+| Peak-hour load surveys / crowding observations | No MMTS survey, crowding, platform count, or load-factor source file identified. | Not found in repository |
+| Passenger capacity / utilisation report | No authoritative MMTS trainset capacity report found. App values and Dataset 03 assumed capacity are project/demo parameters. | Not verified |
+| Boarding/alighting tied to service or train | No genuine MMTS per-train boarding/alighting records found. Station activity in Dataset 03 is simulated and not train-linked. | Not available |
+| Passenger census / traffic survey | No MMTS census or survey source identified in the repository. | Not found in repository |
+
+## Application implementation and data-flow limitations
+
+1. **Generic observation contract:** `MmtsPassengerObservation` distinguishes five measures. `TRAIN_ONBOARD_LOAD` requires a trainset reference; `SEGMENT_LOAD` requires a route/section and direction. The model currently has no coach identifier, no explicit capacity basis on a load record, and no dedicated occupancy percentage type. No imported observation snapshot was found.
+2. **Validation boundary:** `mmtsRailwayDataImport.ts` checks headers, measure-specific references, time intervals, numeric counts, missingness, and duplicate keys. Its preview reports `persisted: false` and `verificationStatus: UNVERIFIED`; passing structural validation is not evidence that counts were measured correctly.
+3. **Capacity assumptions:** `DepotConfig` and planning services use configured `nominalTrainCapacity` and `comfortFactor`. `DEFAULT_DEPOT` includes a nominal 1,000-passenger value and comfort factor 0.85. Those values are application configuration, not sourced MMTS formation/capacity evidence. Dataset 03 separately uses 900 as its synthetic section-load comparison capacity. These values have different contexts and neither verifies an MMTS rake capacity.
+4. **Illustrative occupancy calculation:** `ticketService.ts` converts supplied `baseDemand` plus optional surge to a demo ticket count, enforces a 300 minimum, distributes that total across selected train IDs, and computes percentages. This is an algorithmic demo illustration, not ticketing evidence, onboard counting, or a valid reconstruction from station entries. It should not be exported or described as a measured Dataset 10 record.
+5. **Forecast boundary:** The XGBoost output concerns station/route-series passenger entries. `hyderabadDemandPlanningIntegration.ts` and `demandRequirementService.ts` prevent those values from being treated as passengers simultaneously aboard a train. No forecast-to-occupancy conversion exists.
+6. **Route/load mapping:** Dataset 02 rows are project-assigned historical sequence pairs, not confirmed physical block sections. No verified distance is present. A future section-load source must identify its own section/location and direction semantics before mapping to these project IDs.
+
+## Provenance and source identity cautions
+
+- HMRL GTFS, HMRL fleet/crowding information, Bengaluru proxy ridership, MTA data, and generic railway examples are not Hyderabad MMTS load evidence and must remain excluded.
+- Historical station-entry values, even if obtained, are not train occupancy. Station entries count arrivals at a station over a period; occupancy is a simultaneous onboard state for a train/coach or a defined segment and time.
+- A section passenger count is not necessarily a train load unless its measurement method, direction, interval, and service relationship are defined.
+- A capacity value is only comparable when the source identifies the relevant rake/coach formation and the capacity meaning (for example, seats versus total passengers) and effective dates.
+- The Dataset 03 “PASS” validation is structural/simulation validation only, not evidence of empirical MMTS accuracy.
+
+## Conclusion
+
+No genuine Hyderabad MMTS train-load, coach-occupancy, or observed section-load data is available in the inspected repository. The only section-load rows are synthetic Dataset 03 scenarios. The current app's occupancy telemetry is calculated demo output. Dataset 10 should remain unpopulated until SCR or another authorized MMTS source supplies measurement records with explicit unit, location, service/trainset identity, interval, methodology, and provenance.

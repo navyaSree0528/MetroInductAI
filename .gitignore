@@ -1,0 +1,22 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env
+.env.local
+.env.*.local
+.env*
+!.env.example
+firebase-applet-config.json
+# Large generated synthetic passenger datasets
+data/processed/passenger_demand/synthetic/synthetic_od_demand.csv
+data/processed/passenger_demand/synthetic/synthetic_station_demand.csv
+data/processed/passenger_demand/synthetic/synthetic_section_loads.csv
+# Python virtual environments
+**/.venv/
+**/venv/
+
+# Generated datasets
+data/processed/passenger_demand/synthetic/*.csv

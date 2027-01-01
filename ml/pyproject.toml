@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "metroinduct-ml"
+version = "0.1.0"
+description = "Separate API skeleton for MetroInductAI demand forecasting experiments."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<1.0",
+  "firebase-admin>=6.6,<8.0",
+  "google-genai>=1.52,<2.0",
+  "python-multipart>=0.0.9,<1.0",
+  "pydantic>=2.8,<3.0",
+  "uvicorn[standard]>=0.30,<1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "httpx>=0.27,<1.0",
+  "pytest>=8.0,<9.0",
+]
+experiment = [
+  "numpy>=1.26,<3.0",
+  "xgboost>=2.1,<4.0",
+]
+marl = [
+  "numpy>=1.26,<3.0",
+  "torch>=2.6,<3.0",
+]
+optimization = [
+  "ortools>=9.12,<10.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"

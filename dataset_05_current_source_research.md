@@ -1,0 +1,45 @@
+# Dataset 05 — Current Hyderabad MMTS timetable source research
+
+**Research date:** 2026-12-31 UTC
+**Purpose:** determine whether RailSync can obtain a complete, current, authoritative and publicly usable MMTS timetable. No current timetable records were created.
+
+## Conclusion
+
+**A complete current MMTS timetable suitable for public project use was not obtained.** The official SCR MMTS page indexed during this research continues to point to the historical 2021 timetable. A December 2025 SCR-branded press release copy hosted by a newspaper publisher concerns the 2026 general timetable and reports no newly introduced suburban service in its “new trains introduced” list; it does not publish a station-by-station MMTS timetable. A 2026 Hyderabad Division Working Time Table appears to exist, but the accessible copy is a third-party Scribd upload whose front matter says it is “for guidance of Railway Officials only and not to be shown to public.” Its operational tables are not reproduced or used here.
+
+The reviewed sources therefore do not support service-by-service claims about which 2021 MMTS trains continued, changed, were added, or were withdrawn. Current individual timings must not be populated from these materials.
+
+## Source inventory
+
+| Source | Publisher / host | Date and stated validity | Official status and intended audience | MMTS coverage and completeness | Research finding |
+|---|---|---|---|---|---|
+| [SCR MMTS Train Timings page](https://scr.indianrailways.gov.in/offerings/schemes-and-services/preview/1114) | South Central Railway, official domain | Search-indexed page says “Last Reviewed: 29-05-2026”; direct page access was unavailable to this research tool | Official public SCR page | Page is titled “MMTS Train Timings”; its indexed link points to the 2021 PDF, not a complete 2025/2026 station-wise release | Public listing does not establish a current timetable. The linked PDF is the dated 2021 historical snapshot. A page-review date does not update the linked document’s effective date. |
+| [SCR MMTS timetable, dated 22-10-2021](https://scr.indianrailways.gov.in/scr-view/HQ/Head%20Quarter/1634899585234-mmts-2021.pdf) | SCR, official domain; local copy at `data/raw/timetable/mmts_timetable_2021.pdf` | 2021-10-22; current validity unverified | Official historical public timetable | 56 historical service columns and station-wise times in the extracted source; not current | Existing historical source only. Independent verification remains 45 services / 1,003 stop rows verified and 11 service / HCTY stop references unresolved. See the existing Dataset 05 verification report. |
+| [SCR PR No. 767 — New Time Table 2026 (PDF copy)](https://www.deccanchronicle.com/pdf_upload/1993959-scrprno.767-newtimetable-20262.pdf) | Document identifies itself as a South Central Railway press release; copy hosted at Deccan Chronicle | Printed date 27-12-2025; says SCR’s new timetable comes into effect 01-01-2026 | The text is presented as an SCR release, but this copy is hosted by a secondary publisher; an official SCR-hosted copy was not located in this search | Covers salient changes to the general SCR timetable. It is not a complete MMTS timetable and provides no MMTS station-by-station timing tables. “Sub-urban service: Nil” appears under newly introduced services; this is not a statement that existing MMTS service is absent or unchanged. | Useful only as limited, dated network-level evidence. It cannot support individual 2021-to-2026 service comparisons. |
+| [Hyderabad Division Working Time Table No. 80 (Scribd upload)](https://www.scribd.com/document/982427014/Hyd-Division-Fullbook) | Purports to be South Central Railway / Hyderabad Division; hosted and uploaded by a third party on Scribd | Front matter states in force from 01-01-2026 until further notice | Not an official public release channel; document explicitly states “For guidance of Railway Officials only and not to be shown to public.” | Index indicates “MMTS/Sub Urban Local Timings” in Part A, pages 7–17, but the document is a division working timetable, not an approved public timetable publication | Confirms only that a document represented as WTT No. 80 exists and includes an MMTS timing section. Because it is marked for officials only and the upload’s authenticity/authorization is not independently established, no operational cells, train numbers or timings are used or reproduced. Do not redistribute it. |
+| [PIB release: Ghatkesar–Lingampalli MMTS service](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2011518&lang=2&reg=48) | Press Information Bureau / Government of India | 05-03-2024 | Official public government release | Confirms inauguration/flag-off of a Ghatkesar–Lingampalli MMTS service via Moula Ali–Sanathnagar; no complete timetable | Supports an additional route-level/service inauguration fact as of that date, not present-day service frequency or station timings. |
+| [“New MMTS time table comes into effect from January 1 in Hyderabad”](https://telanganatoday.com/new-mmts-time-table-comes-into-effect-from-january-1-in-hyderabad) | Telangana Today | 01-01-2025 | Secondary news report of an SCR announcement | Reports 88 operational MMTS services and references Secunderabad–Medchal, Falaknuma–Umdanagar and Ghatkesar–Lingampalli; directs readers to NTES or station enquiry for train-level information | Supports a secondary-source summary that a revised timetable was reported effective 01-01-2025. It does not provide the full service master or station-wise times and is not enough for row-level comparison. |
+| NTES / station enquiry (referenced by the 2025 report) | Indian Railways passenger information and staffed enquiry channels | Current status is query-dependent | Public passenger information route; no bulk extract or fixed snapshot was obtained for this audit | Potentially useful for checking a particular train/date; no complete downloadable MMTS service master with controlled effective dates was located | Not a substitute for a dated, complete, auditable source extract for Dataset 05. A future acquisition should record query date, train/date, returned stations/times and any restrictions. |
+
+## What is established
+
+1. The repository’s complete extracted timetable is the historical SCR source dated 22 October 2021: 56 service columns and 1,014 stop-time records. This is not evidence of current services.
+2. PIB documents the inauguration of a Ghatkesar–Lingampalli MMTS service via Moula Ali–Sanathnagar on 05 March 2024. It does not provide full station-wise timings or prove the service’s status on the research date.
+3. A secondary report says SCR’s revised MMTS timetable took effect on 01 January 2025, reports 88 services, and names extended sections. It directs passengers to NTES or station enquiry for train-level details.
+4. The supplied 2026 press-release copy is dated 27 December 2025 and states the general new timetable effective date as 01 January 2026. Its “no suburban service” entry is scoped to newly introduced services and does not negate the existing MMTS system.
+5. A Scribd-hosted copy identifies Hyderabad Division WTT No. 80, states an effective date of 01 January 2026 until further notice, and indexes an MMTS/local-timings section. It is explicitly marked for railway officials only and not to be shown to the public. Its detailed contents are excluded from this public-data audit.
+
+## HCTY / HTCY
+
+The 2021 source prints `HCTY` for Hitech City in 11 Hyderabad-to-Lingampalli service columns; other historical entries and Dataset 01 use `HTCY`. The existing verification manifest leaves those 11 station IDs unresolved. This research found no public official station-code correction, alias circular, or effective-dated crosswalk that authorizes normalization. Preserve the printed token and keep the affected rows unresolved until SCR supplies an approved station master or confirms the alias in writing. Do not infer equivalence from station-name similarity alone.
+
+## Repository inspection
+
+The repository contains the archived 2021 PDF and its extracted/verified Dataset 05 CSVs and reports. It also contains general MMTS templates, but no newer public full timetable, complete current service master, effective-dated revision set, or official code crosswalk was found. Hyderabad Metro GTFS and other HMRL materials are not MMTS timetable evidence and were excluded.
+
+## Source limitations
+
+- The SCR page could not be opened directly by the research browser; its indexed title, review date and 2021 PDF link are recorded as search-index evidence, not as a fresh successful live-page inspection.
+- No official SCR-hosted copy of the 2026 press release was located. The Deccan Chronicle-hosted PDF identifies itself as an SCR release, but host provenance is secondary.
+- The 2026 working timetable is not a public-use source. No values from its tables are used in this report or the comparison report.
+- Public passenger inquiry channels may expose date-specific results but do not, on the evidence obtained here, provide a complete versioned dataset suitable for bulk ingestion and historical comparison.

@@ -1,0 +1,13 @@
+trainset_id,rake_number,coach_count,coach_composition,assumed_passenger_capacity,depot_id,commissioning_date,odometer_km,deployment_status,maintenance_status,last_inspection_date,next_maintenance_due_date,induction_eligible,data_provenance,source_reference,validation_status
+T-101,SIM-RK-101,9,3M+3T+3M,1000,SIM-DEPOT-A,2020-04-15,38400,DEPLOYED,READY,2026-11-18,2027-02-18,True,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-102,SIM-RK-102,9,3M+3T+3M,1000,SIM-DEPOT-A,2019-08-20,48250,STANDBY,MAINTENANCE_DUE,2026-09-10,2026-12-10,False,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-103,SIM-RK-103,9,3M+3T+3M,1000,SIM-DEPOT-A,2021-01-12,35600,DEPLOYED,READY,2026-11-22,2027-02-22,True,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-104,SIM-RK-104,9,3M+3T+3M,1000,SIM-DEPOT-B,2020-11-05,41200,DEPLOYED,READY,2026-11-12,2027-02-12,True,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-105,SIM-RK-105,9,3M+3T+3M,1000,SIM-DEPOT-B,2022-03-18,29800,DEPLOYED,READY,2026-12-01,2027-03-01,True,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-106,SIM-RK-106,9,3M+3T+3M,1000,SIM-DEPOT-B,2021-07-09,43800,STANDBY,INSPECTION_DUE,2026-10-15,2027-01-15,False,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-107,SIM-RK-107,9,3M+3T+3M,1000,SIM-DEPOT-A,2022-09-27,33100,DEPLOYED,READY,2026-11-26,2027-02-26,True,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-108,SIM-RK-108,9,3M+3T+3M,1000,SIM-DEPOT-B,2018-06-14,46700,STANDBY,INSPECTION_DUE,2026-10-20,2027-01-20,False,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-109,SIM-RK-109,9,3M+3T+3M,1000,SIM-DEPOT-A,2021-12-03,39750,STANDBY,READY,2026-11-08,2027-02-08,False,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-110,SIM-RK-110,9,3M+3T+3M,1000,SIM-DEPOT-B,2017-10-11,50100,MAINTENANCE,OVERHAUL_DUE,2026-08-30,2026-11-30,False,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-111,SIM-RK-111,9,3M+3T+3M,1000,SIM-DEPOT-A,2023-02-16,24700,STANDBY,READY,2026-11-29,2027-02-28,False,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY
+T-112,SIM-RK-112,9,3M+3T+3M,1000,SIM-DEPOT-B,2023-08-04,18900,STANDBY,READY,2026-12-05,2027-03-05,False,SYNTHETIC,RailSync simulated development scenario; not an SCR record,SIMULATION_ONLY

@@ -1,0 +1,27 @@
+station_id,station_name,station_code,latitude,longitude,source_url,source_type,verification_status
+MMTS-ST-001,Falaknuma,FM,17.3325,78.4746,https://indianrailways.info/all_trains/FM/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-002,Huppuguda,HPG,17.3412,78.4825,https://indianrailways.info/all_trains/HPG/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-003,Yakutpura,YKA,17.3599,78.492,https://indianrailways.info/all_trains/YKA/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-004,Dabirpura,DQR,17.3666,78.4903,https://indianrailways.info/all_trains/DQR/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-005,Malakpet,MXT,17.3761,78.4948,https://indianrailways.info/all_trains/MXT/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-006,Kacheguda,KCG,17.3891,78.4994,https://indianrailways.info/all_trains/KCG/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-007,Vidyanagar,VAR,17.4021,78.5113,https://indianrailways.info/all_trains/VAR/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-008,Jamai Osmania,JOO,17.4116,78.5183,https://indianrailways.info/all_trains/JOO/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-009,Arts college,ATC,17.418,78.5198,https://indianrailways.info/all_trains/ATC/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-010,Sitafalmandi,STPD,17.4275,78.5202,https://indianrailways.info/all_trains/STPD/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-011,Secunderabad Jn.,SC,17.4335,78.5024,https://indianrailways.info/all_trains/SC/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-012,James street,JET,17.4328,78.4872,https://indianrailways.info/all_trains/JET/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-013,Sanjeevaiah park,SJVP,17.4356,78.4767,https://indianrailways.info/all_trains/SJVP/,Secondary rail-station directory keyed by station code; page uses Sanjivaiah Park / SJVP,SECONDARY_SOURCE_ONLY
+MMTS-ST-014,Begumpet,BMT,17.4385,78.4585,https://indianrailways.info/all_trains/BMT/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-015,N.C. Hospital,NCHS,17.4458,78.4523,https://indianrailways.info/all_trains/NCHS/,Secondary rail-station directory keyed by station code; Nature Cure Hospital / NCHS,SECONDARY_SOURCE_ONLY
+MMTS-ST-016,Fatehnagar,FNB,17.4559,78.4501,https://indianrailways.info/all_trains/FNB/,Secondary rail-station directory keyed by station code; Fatehnagar / FNB,SECONDARY_SOURCE_ONLY
+MMTS-ST-017,Bharatnagar,BTNR,17.4622,78.4293,https://indianrailways.info/all_trains/BTNR/,Secondary rail-station directory keyed by station code; Bharat Nagar / BTNR,SECONDARY_SOURCE_ONLY
+MMTS-ST-018,Borabanda,BRBD,17.4593,78.4078,https://indianrailways.info/all_trains/BRBD/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-019,Hitech city,HTCY,17.4697,78.3851,https://indianrailways.info/all_trains/HTCY/,Secondary rail-station directory keyed by station code; Hi-Tech City / HTCY,SECONDARY_SOURCE_ONLY
+MMTS-ST-020,Hafizpeta,HFZ,17.48228,78.36265,https://www.geonames.org/11860742/hafizpeta.html,GeoNames railroad-station record; name Hafizpeta and abbreviation HFZ match,SECONDARY_SOURCE_ONLY
+MMTS-ST-021,Chandanagar,CDNR,17.4873,78.3327,https://indianrailways.info/all_trains/CDNR/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-022,Lingampalli,LPI,17.4831,78.3169,https://indianrailways.info/all_trains/LPI/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-023,Necklace Road,NLRD,17.4237,78.4629,https://indianrailways.info/all_trains/NLRD/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-024,Khairatabad,KQD,17.4134,78.4612,https://indianrailways.info/all_trains/KQD/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-025,Lakdi Ka Pul,LKPL,17.4039,78.4633,https://indianrailways.info/all_trains/LKPL/,Secondary rail-station directory keyed by station code; displayed name and code match,SECONDARY_SOURCE_ONLY
+MMTS-ST-026,Hyderabad,HYB,17.3925,78.4674,https://indianrailways.info/all_trains/HYB/,Secondary rail-station directory keyed by station code; Hyderabad Deccan Nampally / HYB,SECONDARY_SOURCE_ONLY

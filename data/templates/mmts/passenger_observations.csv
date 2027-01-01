@@ -1,0 +1,1 @@
+source_system,source_snapshot_id,record_id,measure,station_id,origin_station_id,destination_station_id,route_or_section_id,direction_id,trainset_id,interval_start_local,interval_end_local,time_zone,passenger_count,missingness_status,source_reference,verification_status
