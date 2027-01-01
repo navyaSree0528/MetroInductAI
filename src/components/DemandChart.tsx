@@ -18,12 +18,14 @@ interface DemandChartProps {
   data: HourlyDemandCycle[];
   selectedHour: number;
   onSelectHour: (hour: number) => void;
+  showTitle?: boolean;
 }
 
 export const DemandChart: React.FC<DemandChartProps> = ({
   data,
   selectedHour,
   onSelectHour,
+  showTitle = true,
 }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'peaks' | 'day'>('all');
 
@@ -45,6 +47,7 @@ export const DemandChart: React.FC<DemandChartProps> = ({
       {/* Header and Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
+          {showTitle && <>
           <div className="flex items-center gap-2">
             <div className="h-8 w-8 rounded-lg bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-700">
               <TrendingUp className="h-4 w-4" />
@@ -54,6 +57,7 @@ export const DemandChart: React.FC<DemandChartProps> = ({
             </h3>
           </div>
           <p className="mt-1 text-sm text-slate-500">Forecast demand and rule-based train counts · select an hour to update the plan.</p>
+          </>}
         </div>
 
         {/* Filter controls in pastel style */}
@@ -314,7 +318,6 @@ export const DemandChart: React.FC<DemandChartProps> = ({
       <div className="flex flex-wrap items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
         <div className="flex items-center gap-2">
           <AlertCircle className="h-3.5 w-3.5 text-sky-600" />
-          <span>Interactive timeline: select a period to inspect the simulated train allocation.</span>
         </div>
         <div>
           Effective Capacity: <span className="text-slate-800 font-semibold">{effectiveCapacity ?? 'configured'} pax/train</span>

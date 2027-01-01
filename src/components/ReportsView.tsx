@@ -552,9 +552,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   return (
     <div className="reports-print-scope space-y-6">
       <header className="no-print">
-        <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Reports &amp; Documentation</p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Reports</h1>
-        <p className="mt-1 text-sm text-slate-600">Review simulated operational reports and export project data.</p>
       </header>
 
       <section className="no-print rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="report-overview-title">
@@ -562,7 +560,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div><div className="flex items-center gap-2"><FileText className="h-5 w-5 text-blue-700" /><h2 id="report-overview-title" className="text-lg font-bold text-slate-900">Report Overview</h2></div><h3 className="mt-3 text-base font-semibold text-slate-800">Train Induction Planning &amp; Fleet Telemetry Report</h3></div>
           <span className="rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800">SIMULATED</span>
         </div>
-        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Geographic scope: Hyderabad MMTS. This report is generated from synthetic demonstration fleet and planning inputs; it is not verified operational MMTS data.</p>
         <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
           <div><dt className="text-xs text-slate-500">Report reference</dt><dd className="mt-1 break-all font-mono font-semibold text-slate-900">{reportId}</dd></div>
           <div><dt className="text-xs text-slate-500">Generated</dt><dd className="mt-1 font-medium text-slate-900">{timestamp}</dd></div>
@@ -574,7 +571,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
       <section className="no-print rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="report-categories-title">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div><h2 id="report-categories-title" className="text-lg font-bold text-slate-900">Report Categories</h2><p className="mt-1 text-sm text-slate-600">Choose a section to review or export its available snapshot.</p></div>
+          <div><h2 id="report-categories-title" className="text-lg font-bold text-slate-900">Report Categories</h2></div>
           <span role="status" className="text-xs font-semibold text-slate-600">Selected · {reportCategoryName[activeCategory]}</span>
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -660,7 +657,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               Train Induction Planning & Fleet Telemetry Report
             </h1>
             <p className="text-xs text-slate-500">
-              SIMULATED &bull; NOT AN OPERATIONAL OR REGULATORY RECORD
+              SIMULATED
             </p>
           </div>
 
@@ -877,8 +874,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <tr><th className="px-4 py-3 text-left font-medium">Lifecycle status</th><td className="px-4 py-3 font-semibold">{schedule.currentStatus.replaceAll('_', ' ')}</td><td className="px-4 py-3 text-slate-600">Saved simulated lifecycle record</td></tr>
             <tr><th className="px-4 py-3 text-left font-medium">Current version</th><td className="px-4 py-3">{schedule.currentVersionNumber}</td><td className="px-4 py-3 text-slate-600">{scheduleVersions.length} version record(s) loaded</td></tr>
             <tr><th className="px-4 py-3 text-left font-medium">Last updated</th><td className="px-4 py-3">{schedule.updatedAt}</td><td className="px-4 py-3 text-slate-600">Schedule record timestamp</td></tr>
-          </tbody></table></div> : <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-700">No saved schedule record is available. The current allocation is a simulated planning snapshot, not a persisted schedule or dispatch authorization.</p>}
-          <p className="text-xs text-amber-800">A saved schedule is still simulated. Its lifecycle status does not represent real-world dispatch authorization.</p>
+          </tbody></table></div> : <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-700">No saved schedule record · no dispatch authorization represented.</p>}
         </section>
 
         <section className="space-y-3" aria-labelledby="forecast-capacity-report-title">
@@ -892,7 +888,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <tr><th className="px-4 py-3 text-left font-medium">Demand coverage</th><td className="px-4 py-3 tabular-nums">{planningSummary.demandCoveragePercent === null ? 'N/A' : `${planningSummary.demandCoveragePercent}%`}</td><td className="px-4 py-3 text-slate-600">Allocated capacity {planningSummary.demandCoverageNumeratorAllocatedCapacity?.toLocaleString() ?? 'unknown'} ÷ selected forecast demand {planningSummary.demandCoverageDenominatorForecastDemand?.toLocaleString() ?? 'unknown'} × 100</td></tr>
             <tr><th className="px-4 py-3 text-left font-medium">Allocation status</th><td className="px-4 py-3">{deploymentStatus === 'UNAVAILABLE' || standbyStatus === 'UNAVAILABLE' ? 'Unavailable' : deploymentStatus === 'TARGET MET' && standbyStatus === 'TARGET MET' ? 'FEASIBLE' : 'SHORTAGE'}</td><td className="px-4 py-3 text-slate-600">{planningSummary.deploymentShortfall ?? 'Unknown'} deployment · {planningSummary.standbyShortfall ?? 'Unknown'} standby shortfall</td></tr>
           </tbody></table></div>
-          <p className="text-xs text-slate-500">Demand is an estimate and does not establish onboard occupancy. Capacity values use configured project assumptions.</p>
+          <p className="text-xs text-slate-500">Demand estimates are separate from onboard occupancy; capacity uses project assumptions.</p>
         </section>
 
         {/* Simulated review status */}
@@ -903,15 +899,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               SIMULATED STATUS
             </h4>
             <p className="leading-relaxed">
-              Demand provenance: {currentCycle.demandForecast?.dataProvenance ?? 'UNKNOWN'}. No verified genuine Hyderabad MMTS passenger observations are loaded; HMRL and BMRCL are separate systems/proxy sources. Fleet values may be unverified. No safety certification, operational authorization, approval, or dispatch is represented.
+              Demand: {currentCycle.demandForecast?.dataProvenance ?? 'UNKNOWN'} · verified MMTS observations unavailable.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pt-4">
             <div className="border-t border-slate-300 pt-2 text-xs">
-              <span className="text-slate-500 block">UI profile · not authorization</span>
+              <span className="text-slate-500 block">Profile</span>
               <strong className="text-slate-900 block mt-1">{currentUser.displayName}</strong>
-              <span className="text-amber-800 font-mono text-[10px]">SIMULATED REVIEW &bull; {timestamp}</span>
             </div>
 
             <div className="border-t border-slate-300 pt-2 text-xs">

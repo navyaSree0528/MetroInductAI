@@ -64,11 +64,7 @@ function ComparisonSummary({ baseline, xgboost }: { baseline: Metrics; xgboost: 
     return { name, base, model, improves, delta: base !== null && model !== null ? model - base : null };
   });
   if (comparisons.every((item) => item.delta === null)) return null;
-  const scored = comparisons.filter((item) => item.improves !== null);
-  const improves = scored.filter((item) => item.improves).map((item) => item.name);
-  const worsens = scored.filter((item) => !item.improves).map((item) => item.name);
   return <div className="space-y-2">
-    <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700">{scored.length === 0 ? 'Metric comparison unavailable.' : `XGBoost has lower error for ${improves.join(', ') || 'none'}${worsens.length ? `; higher error for ${worsens.join(', ')}` : ''}.`}</p>
     <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
     {comparisons.map(({ name, delta, improves: isImproved }) => <div key={name} className={`rounded-xl border p-3 ${isImproved === null ? 'border-slate-200 bg-slate-50' : isImproved ? 'border-emerald-200 bg-emerald-50/70' : 'border-amber-200 bg-amber-50/70'}`}>
       <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold text-slate-700">{name}</span>{isImproved === null ? <span className="text-xs text-slate-500">Unavailable</span> : isImproved ? <CheckCircle2 className="h-4 w-4 text-emerald-700" /> : <AlertTriangle className="h-4 w-4 text-amber-700" />}</div>
@@ -158,7 +154,6 @@ export default function ScientificBenchmarks() {
   return <div className="space-y-6">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Evaluation workspace</p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Model Evaluation</h1>
       </div>
       <span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Forecasting · planning · offline research</span>
@@ -211,7 +206,7 @@ export default function ScientificBenchmarks() {
         <div><p className="text-xs font-bold uppercase tracking-wide text-blue-700">Latest versioned offline report · synthetic simulator</p><h2 id="latest-planning-policy-evaluation-title" className="mt-1 text-xl font-bold text-slate-900">Planning Policy Evaluation</h2></div>
         <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900">MAPPO EXPERIMENTAL · NOT LIVE</span>
       </div>
-      <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">In this latest held-out synthetic evaluation, MAPPO reported lower demand coverage and shared reward than the deterministic approaches. All approaches reported zero eligibility violations; the evaluation still had train-count shortages. These results do not describe railway operations.</p>
+      <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">MAPPO had lower demand coverage and shared reward in this held-out synthetic evaluation. All approaches had zero eligibility violations and train-count shortages.</p>
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full min-w-[820px] text-sm">
           <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600"><tr><th className="px-4 py-3 text-left">Measure</th><th className="px-4 py-3 text-right">Rule-based</th><th className="px-4 py-3 text-right">Deterministic agents</th><th className="px-4 py-3 text-right">Trained MAPPO</th></tr></thead>
@@ -240,7 +235,7 @@ export default function ScientificBenchmarks() {
           </tr>)}</tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs text-slate-500">This table is preserved from a separate earlier evaluation with its own scenario set. Do not combine its CP-SAT values with the latest Task 17 results above.</p>
+      <p className="mt-3 text-xs text-slate-500">Separate historical scenario set; not directly comparable with the latest report.</p>
       <p className="mt-2 text-xs text-slate-500">Source: <span className="font-mono">ml/experiments/marl_task5_v1/evaluation_v2/report.md</span></p>
     </section>
   </div>;

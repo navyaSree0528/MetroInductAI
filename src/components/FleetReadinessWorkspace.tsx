@@ -61,6 +61,7 @@ export const FleetReadinessWorkspace: React.FC<FleetReadinessWorkspaceProps> = (
   const selectedHour = planningPeriod?.hour ?? 8;
   const demandScenario = planningResult.activeCycle.demandForecast?.inputFeatures.scenario ?? 'BASELINE';
   const isSyntheticDemoSnapshot = fleet.length === 0 || fleet.every((train) => train.dataProvenance === 'SYNTHETIC_DEMO');
+  const hasSyntheticFleet = fleet.length > 0 && isSyntheticDemoSnapshot;
   const [horizonDays, setHorizonDays] = useState<MonitoringHorizonDays>(7);
   const [assessmentAt, setAssessmentAt] = useState(() => isSyntheticDemoSnapshot ? DEMO_DATA_AS_OF : new Date().toISOString());
   const [selectedTrainId, setSelectedTrainId] = useState('');
@@ -169,10 +170,9 @@ export const FleetReadinessWorkspace: React.FC<FleetReadinessWorkspaceProps> = (
     <div className="space-y-5">
       <section className={panelClass} aria-labelledby="fleet-readiness-overview-title">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div><h2 id="fleet-readiness-overview-title" className="text-xl font-bold text-slate-900">Fleet Readiness</h2><p className="mt-1 text-sm text-slate-500">{planningResult.plan.timePeriod} · eligibility uses the existing evaluator</p></div>
+          <div className="flex flex-wrap items-center gap-2"><h2 id="fleet-readiness-overview-title" className="text-xl font-bold text-slate-900">Fleet Readiness</h2>{hasSyntheticFleet && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">SYNTHETIC · UNVERIFIED</span>}</div>
           <div className="flex flex-wrap gap-2"><button onClick={onOpenSchedulePlanning} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><CalendarDays className="h-4 w-4" />Schedule Planning</button><button onClick={onOpenDocumentScanner} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"><Scan className="h-4 w-4" />Upload Maintenance Scan</button></div>
         </div>
-        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Synthetic demonstration data — not verified railway operational records.</p>
         {readiness ? <>
           <div className="mt-4 grid gap-2 sm:grid-cols-4">
             {[
@@ -220,7 +220,7 @@ export const FleetReadinessWorkspace: React.FC<FleetReadinessWorkspaceProps> = (
       <section className={`${panelClass} border-blue-200 bg-blue-50/30`} aria-labelledby="what-if-simulation-title">
         <details>
           <summary className="cursor-pointer list-none text-sm font-semibold text-slate-900"><span id="what-if-simulation-title" className="text-base font-bold">What-if Availability Simulation</span><span className="ml-2 text-xs font-medium text-blue-700">Hypothetical only · expand controls</span></summary>
-          <p className="mt-1 text-xs text-slate-500">Local simulation; does not change fleet state or persist overrides.</p>
+          <p className="mt-1 text-xs text-slate-500">Hypothetical only · no fleet updates.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
           <label className="text-sm font-medium text-slate-700">Train<select aria-label="Hypothetical train" value={selectedTrainId} onChange={(event) => setSelectedTrainId(event.target.value)} disabled={fleet.length === 0} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2"><option value="">Select train</option>{fleet.map((train) => <option key={train.trainId} value={train.trainId}>{train.trainId}</option>)}</select></label>
           <label className="text-sm font-medium text-slate-700">Hypothetical override<select aria-label="Hypothetical override" value={selectedOverrideType} onChange={(event) => { const option = overrideOptions.find((item) => item.type === event.target.value); if (option) setSelectedOverrideType(option.type); }} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2">{overrideOptions.map((option) => <option key={option.type} value={option.type}>{option.label}</option>)}</select></label>

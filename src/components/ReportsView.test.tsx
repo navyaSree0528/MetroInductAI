@@ -18,8 +18,8 @@ test('reports expose categories, a schedule empty state, provenance and simulate
   }));
 
   for (const category of ['Fleet', 'Depot', 'Demand', 'Route Analysis', 'Allocation', 'Schedule', 'Model Evaluation']) assert.ok(markup.includes(category));
-  assert.match(markup, /No saved schedule record is available/);
-  assert.match(markup, /NOT AN OPERATIONAL OR REGULATORY RECORD/);
+  assert.match(markup, /No saved schedule record · no dispatch authorization represented/);
+  assert.match(markup, /SIMULATED/);
   assert.match(markup, /effective passengers\/train/);
   assert.match(markup, /dispatch authorization/i);
 });

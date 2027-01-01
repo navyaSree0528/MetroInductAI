@@ -259,14 +259,9 @@ export const RouteAnalysisPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <header>
-        <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">HMRL · Hyderabad Metro Rail · separate from MMTS</p>
+        <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">HMRL · separate from MMTS</p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-900">Route Analysis</h1>
-        <p className="mt-1 text-sm text-slate-600">Stations, corridors, scheduled directions and network connectivity from the GTFS snapshot.</p>
       </header>
-
-      <p className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-sm text-blue-950">
-        This HMRL GTFS feed describes the separate Hyderabad Metro Rail network and scheduled service. It is not MMTS route or timetable data and contains no passenger counts, OD journeys or observed train loads.
-      </p>
 
       {loading && <section className={panelClass} role="status"><p className="text-sm font-medium text-slate-700">Loading and validating Hyderabad Metro GTFS…</p></section>}
       {loadError && <section className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900" role="alert">Network feed unavailable: {loadError}</section>}

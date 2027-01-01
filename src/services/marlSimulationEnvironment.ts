@@ -36,6 +36,21 @@ export interface DeterministicMarlResetInput {
   depot?: DepotConfig;
   operatingPeriod: OperatingPeriod;
   randomSeed: number;
+  /** Optional, explicitly synthetic compatible passenger load supplied by the OD profile adapter. */
+  demandOverride?: SyntheticOdTrainLoadDemandOverride;
+}
+
+export interface SyntheticOdTrainLoadDemandOverride {
+  datasetId: 'DATASET_03';
+  sourceReference: string;
+  sourceSha256: string;
+  operatingDate: string;
+  hour: number;
+  predictedPassengersPerTrainLoadWindow: number;
+  peakRouteId: string;
+  peakSectionId: string;
+  aggregationMethod: string;
+  assumption: string;
 }
 
 export interface PreviousSimulationAssignments {
@@ -531,6 +546,7 @@ export class DeterministicMarlSimulationEnvironment {
   private state: DeterministicMarlEnvironmentState | null = null;
   private context: PeriodContext | null = null;
   private decision: ActiveDecision | null = null;
+  private demandOverride: SyntheticOdTrainLoadDemandOverride | null = null;
   private readonly depotDefault: DepotConfig;
 
   constructor(depotDefault: DepotConfig = DEFAULT_DEPOT) {
@@ -549,6 +565,17 @@ export class DeterministicMarlSimulationEnvironment {
       throw new RangeError('Fleet source must be an explicit offline source.');
     }
     if (!Array.isArray(input.fleetSnapshot)) throw new TypeError('An offline fleet snapshot is required.');
+    if (input.demandOverride) {
+      const override = input.demandOverride;
+      if (override.datasetId !== 'DATASET_03' || !override.sourceReference.trim()
+        || !/^[a-f0-9]{64}$/i.test(override.sourceSha256)
+        || override.operatingDate !== input.operatingPeriod.operatingDate || override.hour !== input.operatingPeriod.hour
+        || !Number.isFinite(override.predictedPassengersPerTrainLoadWindow) || override.predictedPassengersPerTrainLoadWindow < 0
+        || !override.peakRouteId.trim() || !override.peakSectionId.trim()
+        || !override.aggregationMethod.trim() || !override.assumption.trim()) {
+        throw new RangeError('Synthetic OD demand override must match the selected period and carry valid Dataset 03 provenance.');
+      }
+    }
     if (input.fleetSource === 'SYNTHETIC_DEMO'
       && input.fleetSnapshot.some((train) => train.dataProvenance !== 'SYNTHETIC_DEMO')) {
       throw new RangeError('SYNTHETIC_DEMO source requires every train record to carry synthetic-demo provenance.');
@@ -591,6 +618,7 @@ export class DeterministicMarlSimulationEnvironment {
       simulated: true,
     };
     this.decision = null;
+    this.demandOverride = input.demandOverride ?? null;
     this.context = null;
     try {
       this.context = this.buildPeriodContext();
@@ -598,6 +626,7 @@ export class DeterministicMarlSimulationEnvironment {
       this.state = null;
       this.context = null;
       this.decision = null;
+      this.demandOverride = null;
       throw error;
     }
     return this.response(null);
@@ -962,6 +991,43 @@ export class DeterministicMarlSimulationEnvironment {
     if (!demand.result?.activeCycle || !demand.result.candidate) {
       throw new Error(demand.blockingReasons.join(' ') || 'Synthetic demand is unavailable for the simulation period.');
     }
+    let demandCandidate = demand.result.candidate;
+    let demandCycles = demand.result.demandCycles;
+    if (this.demandOverride) {
+      const override = this.demandOverride;
+      const baseCycle = demand.result.activeCycle;
+      if (!baseCycle.demandForecast) throw new Error('The synthetic demand cycle has no forecast to adapt.');
+      const forecast = {
+        ...baseCycle.demandForecast,
+        predictedDemand: override.predictedPassengersPerTrainLoadWindow,
+        forecastTimestamp: state.currentOperatingPeriod.start,
+        modelName: 'Dataset 03 synthetic OD route-section peak profile',
+        dataProvenance: 'SYNTHETIC' as const,
+        demandMeasure: 'PASSENGERS_PER_TRAIN_LOAD_WINDOW' as const,
+        operatingPeriod: copy(state.currentOperatingPeriod),
+        warnings: [...baseCycle.demandForecast.warnings, override.assumption],
+      };
+      demandCandidate = {
+        ...demandCandidate,
+        sourceLabel: 'Dataset 03 synthetic OD-derived route-section peak',
+        sourceReference: override.sourceReference,
+        provenance: 'SYNTHETIC',
+        demandMeasure: 'PASSENGERS_PER_TRAIN_LOAD_WINDOW',
+        operatingPeriod: copy(state.currentOperatingPeriod),
+        forecastTimestamp: state.currentOperatingPeriod.start,
+        predictionHorizon: 'synthetic hourly OD overlap profile; not operational occupancy',
+        predictedDemand: override.predictedPassengersPerTrainLoadWindow,
+        forecast,
+        compatibleWithTrainPlanning: true,
+        qualityStatus: 'NOT_APPLICABLE',
+      };
+      demandCycles = [...demandCycles];
+      demandCycles[state.currentOperatingPeriod.hour!] = {
+        ...baseCycle,
+        predictedDemand: override.predictedPassengersPerTrainLoadWindow,
+        demandForecast: forecast,
+      };
+    }
     const fleetProposal = runFleetAgent({
       snapshotId,
       evidence,
@@ -974,13 +1040,21 @@ export class DeterministicMarlSimulationEnvironment {
       snapshotId,
       evidence,
       payload: {
-        demandCandidate: demand.result.candidate,
+        demandCandidate,
         eligibleTrainCount: fleetProposal.result.eligibleTrainIds.length,
         depot: state.depot,
       },
     });
     if (!service.result) throw new Error(service.blockingReasons.join(' ') || 'Service requirement is unavailable.');
-    state.currentDemandCandidate = copy(demand.result.candidate);
+    if (this.demandOverride) {
+      const index = state.currentOperatingPeriod.hour!;
+      demandCycles[index] = {
+        ...demandCycles[index],
+        requiredTrains: service.result.requirement.requiredDeploymentTrains,
+        trainRequirement: service.result.requirement,
+      };
+    }
+    state.currentDemandCandidate = copy(demandCandidate);
     state.currentBaselineRequirement = copy(service.result.requirement);
     state.currentEligibilityResults = copy(fleetProposal.result?.eligibilityResults ?? []);
     state.currentRequestedDeploymentTrainCount = null;
@@ -992,8 +1066,8 @@ export class DeterministicMarlSimulationEnvironment {
     return {
       snapshotId,
       evidence,
-      demand: demand.result.candidate,
-      demandCycles: demand.result.demandCycles,
+      demand: demandCandidate,
+      demandCycles,
       baselineRequirement: service.result.requirement,
       fleetProposal,
     };

@@ -36,10 +36,10 @@ test('Depot Management renders derived overview, searchable register, detail, li
   assert.match(markup, /Inspections and maintenance events/);
   assert.match(markup, /No depot inspection or work-order records are available/);
   assert.match(markup, /MMTS data validation preview/);
-  assert.match(markup, /ROWS STAY LOCAL/);
-  assert.match(markup, /CSV contents are validated locally/);
+  assert.match(markup, /LOCAL PREVIEW/);
+  assert.match(markup, /Trusted depot-write access saves provenance and validation counts only/);
   assert.match(markup, /SYNTHETIC DEMO/);
-  assert.match(markup, /no assignment is changed from this screen/i);
+  assert.match(markup, /Depot editing, cross-depot assignments, inspections and work orders/i);
   const t101Row = markup.match(/<tr[^>]*>[\s\S]*?T-101[\s\S]*?<\/tr>/)?.[0] ?? '';
   assert.match(t101Row, /T-101[\s\S]*?DEPLOYED/);
   assert.doesNotMatch(t101Row, /AVAILABLE/);

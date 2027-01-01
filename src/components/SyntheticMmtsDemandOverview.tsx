@@ -103,7 +103,7 @@ export const SyntheticMmtsDemandOverview: React.FC<{ isActive?: boolean }> = ({ 
       <div>
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-indigo-700">Dataset 03 · Hyderabad MMTS</p>
         <h2 id="synthetic-mmts-title" className="mt-1 text-xl font-bold text-slate-900">Synthetic Passenger-Demand Scenarios</h2>
-        <p className="mt-1 text-sm text-slate-600">Reproducible station activity, OD and section-load simulation for pipeline development.</p>
+        <p className="mt-1 text-sm text-slate-600">Station activity, OD and section-load scenarios.</p>
       </div>
       <span className="rounded-full border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-indigo-900">SYNTHETIC · NOT OBSERVED</span>
     </div>
@@ -117,7 +117,7 @@ export const SyntheticMmtsDemandOverview: React.FC<{ isActive?: boolean }> = ({ 
 
     {metricRows.length > 0 && trainingStatus?.metrics?.baseline && trainingStatus.metrics.xgboost ? <section className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4" aria-label="Synthetic XGBoost held-out evaluation">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h3 className="text-base font-bold text-slate-900">Synthetic XGBoost · held-out evaluation</h3><p className="mt-1 text-xs text-slate-600">Rolling one-hour-ahead station activity. These results measure the synthetic generator only.</p></div>
+        <div><h3 className="text-base font-bold text-slate-900">Synthetic XGBoost · held-out evaluation</h3><p className="mt-1 text-xs text-slate-600">One-hour-ahead station activity.</p></div>
         <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold tracking-wide text-indigo-900">SYNTHETIC · OFFLINE</span>
       </div>
       <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 bg-white">
@@ -133,7 +133,7 @@ export const SyntheticMmtsDemandOverview: React.FC<{ isActive?: boolean }> = ({ 
       </div>
       <p className="mt-2 text-xs text-slate-600">{compactNumber.format(trainingStatus.metrics.evaluation_rows || 0)} shared test rows · {compactNumber.format(trainingStatus.metrics.zero_actual_rows_excluded_from_mape || 0)} zero-activity rows excluded from MAPE (MAE, RMSE and WAPE include them).</p>
       <p className="mt-1 text-xs text-slate-600">{describeSyntheticTrainingDatasetScope(trainingStatus.split?.total_row_count)}</p>
-      <p className="mt-1 text-xs text-slate-500">Run {trainingStatus.run_id || 'recorded'} · seed {trainingStatus.random_seed ?? '—'}. Station passenger activity is not onboard occupancy and is not used for train allocation.</p>
+      <p className="mt-1 text-xs text-slate-500">Run {trainingStatus.run_id || 'recorded'} · seed {trainingStatus.random_seed ?? '—'}. Station activity is not onboard occupancy and does not drive allocation.</p>
     </section> : null}
 
     <div className="mt-4 grid gap-4 xl:grid-cols-5">
@@ -152,7 +152,6 @@ export const SyntheticMmtsDemandOverview: React.FC<{ isActive?: boolean }> = ({ 
       </div>
       <div className="rounded-xl border border-slate-200 p-4 xl:col-span-2">
         <h3 className="text-sm font-bold text-slate-900">Station comparison</h3>
-        <p className="mt-1 text-xs text-slate-500">Five highest generated means from the configured profile assumptions.</p>
         <div className="mt-3 h-56" role="img" aria-label="Bar chart comparing five highest simulated station means">
           {isActive && <ResponsiveContainer width="100%" height="100%"><BarChart data={stationLeaders} layout="vertical" margin={{ left: 0, right: 10, top: 4, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" horizontal={false} />
@@ -167,13 +166,13 @@ export const SyntheticMmtsDemandOverview: React.FC<{ isActive?: boolean }> = ({ 
     <div className="mt-4 grid gap-3 md:grid-cols-3">
       <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700"><strong>Weekday mean:</strong> {compactNumber.format(summary.summary_statistics.weekday_mean)} simulated activity / station-hour</p>
       <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700"><strong>Weekend mean:</strong> {compactNumber.format(summary.summary_statistics.weekend_mean)} simulated activity / station-hour</p>
-      <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong>Model use:</strong> offline station-series experiment only; not induction demand.</p>
+      <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong>Model use:</strong> offline station-series evaluation.</p>
     </div>
     <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-indigo-900">
       <span className="rounded-full bg-indigo-50 px-3 py-1.5">Configured morning peak: {summary.summary_statistics.morning_peak_hours[0]}:00–{summary.summary_statistics.morning_peak_hours.at(-1)}:00</span>
       <span className="rounded-full bg-indigo-50 px-3 py-1.5">Configured evening peak: {summary.summary_statistics.evening_peak_hours[0]}:00–{summary.summary_statistics.evening_peak_hours.at(-1)}:00</span>
     </div>
-    <p className="mt-3 text-xs text-slate-500">{summary.simulation_version}. Station profiles and hourly patterns are simulation assumptions. This data is separate from HMRL GTFS, BMRCL and genuine observations. It does not represent onboard occupancy or actual MMTS operations.</p>
+    <p className="mt-3 text-xs text-slate-500">{summary.simulation_version} · generated profile assumptions, not observed operations or onboard loads.</p>
     {trainingStatus?.blocking_reasons?.length ? <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Training remains blocked: {trainingStatus.blocking_reasons[0]}</p> : null}
   </section>;
 };

@@ -26,6 +26,8 @@ export interface SyntheticDemoFleetRow {
   trainId: string;
   sourceDepotId: string;
   mappedTrain: TrainSet | null;
+  /** Full pre-preview record used for a semantic, concurrency-safe confirmation check. */
+  expectedSnapshot: TrainSet | null;
   proposedValues: Pick<TrainSet, 'depotId' | 'passengerCapacity' | 'mileage' | 'maintenanceStatus' | 'operationalReadiness' | 'maintenanceDueDate' | 'currentStatus' | 'dataProvenance' | 'verificationStatus' | 'syntheticImportSource'> | null;
   expectedValues: Pick<TrainSet, 'depotId' | 'passengerCapacity' | 'mileage' | 'maintenanceStatus' | 'operationalReadiness' | 'maintenanceDueDate' | 'currentStatus' | 'dataProvenance' | 'verificationStatus' | 'syntheticImportSource'>;
   status: 'READY' | 'UNCHANGED' | 'CONFLICT' | 'INVALID';
@@ -223,6 +225,7 @@ export function previewSyntheticDemoImport(input: {
     return {
       rowNumber, sourceFields: values, trainId, sourceDepotId,
       mappedTrain: current && mapped ? { ...current, ...mapped } : null,
+      expectedSnapshot: current ? structuredClone(current) : null,
       proposedValues: mapped,
       expectedValues,
       status, errors: rowErrors, changedFields,
@@ -350,18 +353,25 @@ export function loadSyntheticDemoImportSnapshot(depotId: string, storage: Synthe
   } catch { return null; }
 }
 
+function stableRecordValue(value: unknown, root = false): unknown {
+  if (value === undefined || value === null) return null;
+  if (Array.isArray(value)) return value.map((entry) => stableRecordValue(entry));
+  if (typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => !root || key !== 'updatedAt')
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => [key, stableRecordValue(entry)]));
+  }
+  return value;
+}
+
 export function currentValuesMatchPreview(current: TrainSet, row: SyntheticDemoFleetRow): boolean {
-  return Boolean(row.mappedTrain) && current.updatedAt === row.mappedTrain?.updatedAt
-    && current.depotId === row.expectedValues.depotId
-    && current.passengerCapacity === row.expectedValues.passengerCapacity
-    && current.mileage === row.expectedValues.mileage
-    && current.maintenanceStatus === row.expectedValues.maintenanceStatus
-    && current.operationalReadiness === row.expectedValues.operationalReadiness
-    && current.maintenanceDueDate === row.expectedValues.maintenanceDueDate
-    && current.currentStatus === row.expectedValues.currentStatus
-    && current.dataProvenance === row.expectedValues.dataProvenance
-    && current.verificationStatus === row.expectedValues.verificationStatus
-    && sameValue(current.syntheticImportSource, row.expectedValues.syntheticImportSource);
+  // `updatedAt` is a record-write timestamp, not a fleet value. It can change during local
+  // snapshot hydration/reconstitution without changing the reviewed train. Compare every
+  // stable field (including eligibility and restriction fields) while ignoring key order and
+  // absent-vs-null optional values. Any substantive fleet field change still conflicts.
+  return Boolean(row.mappedTrain && row.expectedSnapshot)
+    && JSON.stringify(stableRecordValue(current, true)) === JSON.stringify(stableRecordValue(row.expectedSnapshot, true));
 }
 
 export function isDemoDepotMapped(depotId: string, config: DepotConfig): boolean { return depotId === config.id; }

@@ -73,6 +73,41 @@ test('repeated import does not duplicate trainsets or maintenance event IDs', ()
   assert.equal(repeated.results.filter((item) => item.status === 'DUPLICATE').length, 14);
 });
 
+test('preview confirmation accepts unchanged fleet after a local snapshot timestamp refresh and preserves duplicate events', () => {
+  const existingEvents = applySyntheticDemoImportLocally({
+    preview: preview(), currentFleet: INITIAL_DEMO_FLEET, existingEvents: [],
+    importedAt: '2026-12-01T00:00:00.000Z',
+  }).maintenanceEvents;
+  const reviewed = preview(INITIAL_DEMO_FLEET, existingEvents);
+  assert.equal(reviewed.summary.fleetReady, 12);
+  assert.equal(reviewed.summary.maintenanceDuplicates, 14);
+
+  // The app can rehydrate/reconstitute the same local fleet between preview and confirm,
+  // yielding fresh record-write timestamps without changing any reviewed fleet values.
+  const rehydratedFleet = INITIAL_DEMO_FLEET.map((train) => ({
+    ...train,
+    updatedAt: '2026-12-01T00:01:00.000Z',
+  }));
+  const applied = applySyntheticDemoImportLocally({
+    preview: reviewed, currentFleet: rehydratedFleet, existingEvents,
+    importedAt: '2026-12-01T00:02:00.000Z',
+  });
+  assert.equal(applied.results.filter((item) => item.category === 'FLEET' && item.status === 'SUCCESS').length, 12);
+  assert.equal(applied.results.filter((item) => item.category === 'MAINTENANCE' && item.status === 'DUPLICATE').length, 14);
+  assert.equal(applied.fleet.length, 12);
+  assert.equal(applied.maintenanceEvents.length, 14);
+
+  const storageValues = new Map<string, string>();
+  const storage: SyntheticDemoStorage = { getItem: (key) => storageValues.get(key) ?? null, setItem: (key, value) => { storageValues.set(key, value); } };
+  saveSyntheticDemoImportSnapshot({
+    version: 1, configuredDepotId: DEFAULT_DEPOT.id, importedAt: '2026-12-01T00:02:00.000Z',
+    fleet: applied.fleet, maintenanceEvents: applied.maintenanceEvents,
+  }, storage);
+  const restored = loadSyntheticDemoImportSnapshot(DEFAULT_DEPOT.id, storage);
+  assert.deepEqual(restored?.fleet, applied.fleet);
+  assert.equal(restored?.maintenanceEvents.length, 14);
+});
+
 test('a fleet change after preview is skipped as a conflict without overwriting the latest record', () => {
   const reviewed = preview();
   const changedFleet = INITIAL_DEMO_FLEET.map((train) => train.trainId === 'T-101' ? { ...train, mileage: train.mileage + 1 } : train);

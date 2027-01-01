@@ -178,6 +178,36 @@ test('invalid reset inputs and out-of-order actions fail without advancing the e
   assert.deepEqual(environment.getState(), before);
 });
 
+test('synthetic OD demand override becomes the period train-load-window demand without summing route sections', () => {
+  const period = getDemoOperatingPeriod(8, DEMO_OPERATING_DATE);
+  const environment = new DeterministicMarlSimulationEnvironment();
+  const reset = environment.reset({
+    scenario: 'BASELINE', fleetSnapshot: INITIAL_DEMO_FLEET, fleetSource: 'SYNTHETIC_DEMO',
+    operatingPeriod: period, randomSeed: 1,
+    demandOverride: {
+      datasetId: 'DATASET_03', sourceReference: 'DATASET_03:profile', sourceSha256: 'a'.repeat(64),
+      operatingDate: period.operatingDate!, hour: period.hour!, predictedPassengersPerTrainLoadWindow: 247,
+      peakRouteId: 'MMTS-R1', peakSectionId: 'SEC-1',
+      aggregationMethod: 'peak section, not route-summed', assumption: 'synthetic demonstration only',
+    },
+  });
+  assert.equal(reset.serviceObservation?.demand.predictedDemand, 247);
+  assert.equal(reset.serviceObservation?.demand.demandMeasure, 'PASSENGERS_PER_TRAIN_LOAD_WINDOW');
+  assert.equal(reset.serviceObservation?.demand.provenance, 'SYNTHETIC');
+  assert.equal(reset.serviceObservation?.baselineRequirement.predictedDemand, 247);
+
+  assert.throws(() => environment.reset({
+    scenario: 'BASELINE', fleetSnapshot: INITIAL_DEMO_FLEET, fleetSource: 'SYNTHETIC_DEMO',
+    operatingPeriod: period, randomSeed: 1,
+    demandOverride: {
+      datasetId: 'DATASET_03', sourceReference: 'DATASET_03:profile', sourceSha256: 'a'.repeat(64),
+      operatingDate: '2024-01-01', hour: 9, predictedPassengersPerTrainLoadWindow: 247,
+      peakRouteId: 'MMTS-R1', peakSectionId: 'SEC-1',
+      aggregationMethod: 'peak section', assumption: 'synthetic demonstration only',
+    },
+  }), /must match the selected period/);
+});
+
 test('reward foundation keeps demand shortage separate from train-count shortage', () => {
   const { environment } = createEnvironment();
   const { completedStep } = finishCurrentPeriod(environment);

@@ -24,5 +24,5 @@ test('dashboard readiness distinguishes simulated planning, schedule, and source
   assert.match(markup, /Deployment &amp; Standby/);
   assert.match(markup, /No saved schedule/);
   assert.match(markup, /Verified MMTS passenger observations: not loaded/);
-  assert.match(markup, /HMRL GTFS is a separate metro network/);
+  assert.doesNotMatch(markup, /HMRL GTFS is a separate metro network/);
 });

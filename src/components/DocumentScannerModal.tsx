@@ -388,7 +388,6 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({ isOp
         <div className="flex-1 overflow-y-auto py-5 space-y-5">
           <section className="p-4 rounded-xl bg-white border border-slate-200 shadow-sm">
             <h3 className="text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">Document preview</h3>
-            <p className="text-xs text-slate-600 mb-3">CSV fleet comparison · local PDF text extraction · preview only</p>
             <label className="text-xs font-semibold text-slate-800 block mb-2" htmlFor="fleet-csv-upload">Upload a CSV or PDF file</label>
             <input id="fleet-csv-upload" type="file" accept=".csv,.pdf,text/csv,application/pdf" onChange={handleFileUpload} disabled={isReading || isExtractingPdf} className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500 cursor-pointer disabled:opacity-50" />
             <details className="mt-3 text-xs text-slate-600">
@@ -534,7 +533,7 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({ isOp
             <section aria-label="CSV parse results" className="space-y-3">
               <div className="p-3 rounded-xl bg-sky-50 border border-sky-200">
                 <div className="text-xs font-bold text-sky-900">CSV PARSE PREVIEW · {parseResult.fileName}</div>
-                <p className="text-xs text-sky-800 mt-1">Data rows read: {parseResult.dataRowsRead}. Compared with the current in-memory fleet. Valid duplicate rows are grouped by train ID; invalid count is CSV rows. Each valid train group is counted once as matched, unknown, or conflict (conflict takes precedence, including for unknown IDs). CSV contents are unverified user-provided information; matching a train ID does not authenticate the document.</p>
+                <p className="text-xs text-sky-800 mt-1">{parseResult.dataRowsRead} data rows · compared with the current fleet. Duplicate train rows are grouped; matching an ID does not verify the source document.</p>
                 <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 mt-3 text-xs">
                   <div className="p-2 rounded bg-white border">Matched groups: <strong>{fleetReview.summary.matchedRecords}</strong></div>
                   <div className="p-2 rounded bg-white border">With changes: <strong>{fleetReview.summary.recordsWithChanges}</strong></div>
@@ -671,7 +670,6 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({ isOp
 
           <section className="p-4 rounded-xl bg-amber-50/70 border border-amber-200">
             <h3 className="text-xs font-semibold text-amber-900 uppercase tracking-wider block mb-2">Demonstration samples — not uploaded documents</h3>
-            <p className="text-xs text-amber-900 mb-3">These hard-coded examples are illustrative only. They are not parsed from a file, verified records, or applied to the fleet.</p>
             <div className="flex flex-wrap gap-2">
               <button onClick={() => loadDemo(DEMO_SAMPLES.daily_maint)} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border bg-white text-slate-700 border-slate-200 hover:bg-slate-50"><FileText className="h-4 w-4" /> Daily maintenance demo</button>
               <button onClick={() => loadDemo(DEMO_SAMPLES.post_service)} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border bg-white text-slate-700 border-slate-200 hover:bg-slate-50"><FileText className="h-4 w-4" /> Workshop clearance demo</button>
@@ -685,11 +683,10 @@ export const DocumentScannerModal: React.FC<DocumentScannerModalProps> = ({ isOp
             )}
           </section>
 
-          <div className="flex items-start gap-2 text-xs text-slate-600"><AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" /><p>PDF text is extracted locally only; scanned/image content is not OCR'd. Image and Excel extraction remain unsupported. No preview action creates findings, approves updates, changes train eligibility, or writes to any database.</p></div>
+          <div className="flex items-start gap-2 text-xs text-slate-600"><AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" /><p>PDF text extraction only; no OCR. Image and Excel files are unsupported.</p></div>
         </div>
 
         <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-500">Preview only · no fleet updates or Firestore writes</span>
           <button onClick={onClose} className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 rounded-lg hover:bg-slate-200">Close</button>
         </div>
       </div>

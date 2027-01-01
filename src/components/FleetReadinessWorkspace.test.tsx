@@ -62,7 +62,7 @@ test('readiness workspace renders one compact row per train with expandable evid
   assert.match(markup, /2027-01-01T00:00:00.000Z/);
   assert.match(markup, /Active synthetic maintenance hold\./);
   assert.match(markup, /Not eligible/);
-  assert.match(markup, /Synthetic demonstration data — not verified railway operational records\./);
+  assert.match(markup, /SYNTHETIC · UNVERIFIED/);
   const renderedTrainRows = [...markup.matchAll(/data-readiness-train-id="([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(renderedTrainRows, ['UI-READY', 'UI-BLOCKED', 'UI-NEEDS-DATA', 'UI-DEADLINE']);
   assert.equal(new Set(renderedTrainRows).size, renderedTrainRows.length);
@@ -90,7 +90,7 @@ test('empty fleet renders an explicit simulation empty state without hiding page
   });
   const markup = renderToStaticMarkup(React.createElement(FleetReadinessWorkspace, { fleet: [], depot: DEFAULT_DEPOT, planningResult, onOpenSchedulePlanning: () => {}, onOpenDocumentScanner: () => {} }));
   assert.match(markup, /Fleet Readiness/);
-  assert.match(markup, /Synthetic demonstration data — not verified railway operational records\./);
+  assert.doesNotMatch(markup, /SYNTHETIC · UNVERIFIED/);
   assert.match(markup, /What-if Availability Simulation/);
   assert.match(markup, /No fleet records are available for simulation/);
   assert.match(markup, /select a train|Select train/i);

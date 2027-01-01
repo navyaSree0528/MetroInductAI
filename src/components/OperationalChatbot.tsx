@@ -481,8 +481,8 @@ export const OperationalChatbot: React.FC<OperationalChatbotProps> = ({
             </div>
           </header>
 
-          <div className="border-b border-amber-100 bg-amber-50/80 px-4 py-2.5 text-[11px] leading-relaxed text-amber-950 sm:px-5">
-            Hyderabad MMTS project context · Dataset 03 and the 12-trainset / 14-event demo are synthetic. XGBoost station-hour activity does not drive train-load-window allocation. No verified genuine MMTS passenger, fleet or running data is available; no live fleet or Firebase access.
+          <div className="border-b border-amber-100 bg-amber-50/80 px-4 py-2 text-[11px] text-amber-950 sm:px-5">
+            Hyderabad MMTS · synthetic data · verified operational feeds unavailable
           </div>
 
           <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-5" aria-live="polite">
@@ -493,7 +493,6 @@ export const OperationalChatbot: React.FC<OperationalChatbotProps> = ({
                     <CircleHelp className="h-6 w-6" />
                   </span>
                   <h3 className="text-base font-semibold text-slate-900">What would you like to understand?</h3>
-                  <p className="mt-1 text-xs text-slate-500">Questions are sent to the configured local Gemini backend.</p>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {SUGGESTED_PROMPTS.map((prompt) => (
@@ -591,7 +590,7 @@ export const OperationalChatbot: React.FC<OperationalChatbotProps> = ({
                 <Send className="h-4 w-4" />
               </button>
             </form>
-            <p className="mt-1.5 text-[10px] text-slate-400">Enter to send · Shift+Enter for a new line · Conversation stays in this browser session</p>
+            <p className="mt-1.5 text-[10px] text-slate-400">Enter to send · Shift+Enter for a new line · Session only</p>
           </footer>
         </section>
       )}

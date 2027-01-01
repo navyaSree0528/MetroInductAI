@@ -21,7 +21,6 @@ import {
   HelpCircle,
   FileText,
 } from 'lucide-react';
-import { getFleetDataStatus } from '../services/fleetDataStatus';
 
 interface InductionOutputViewProps {
   decision: InductionDecisionPlan;
@@ -31,6 +30,9 @@ interface InductionOutputViewProps {
   scheduleVersions: InductionScheduleVersion[];
   scheduleWritePending: boolean;
   canPersistSchedule: boolean;
+  canCreateSchedule: boolean;
+  schedulePersistenceSource: 'LOCAL_DEMO' | 'FIRESTORE' | 'NONE';
+  savedScheduleIsCurrent: boolean | null;
   scheduleWriteError: string | null;
   onCreateSchedule: () => void;
   onScheduleAction: (action: ScheduleLifecycleAction, details?: { reviewNote?: string; rejectionReason?: string }) => void;
@@ -48,6 +50,9 @@ export const InductionOutputView: React.FC<InductionOutputViewProps> = ({
   scheduleVersions,
   scheduleWritePending,
   canPersistSchedule,
+  canCreateSchedule,
+  schedulePersistenceSource,
+  savedScheduleIsCurrent,
   scheduleWriteError,
   onCreateSchedule,
   onScheduleAction,
@@ -64,27 +69,23 @@ export const InductionOutputView: React.FC<InductionOutputViewProps> = ({
   const standbyTrains = fleet.filter((t) => decision.standbyTrainIds.includes(t.trainId));
   const maintenanceTrains = fleet.filter((t) => decision.maintenanceTrainIds.includes(t.trainId));
   const shortage = decision.allocationShortage;
-  const fleetDataStatus = getFleetDataStatus(fleet);
-  const isVerifiedFleet = fleetDataStatus === 'VERIFIED';
 
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5 shadow-sm" aria-label="Simulated schedule review lifecycle">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="inline-flex rounded-full border border-indigo-200 bg-white px-3 py-1 text-[10px] font-bold tracking-wide text-indigo-800">SIMULATED REVIEW</div>
-            <h3 className="mt-2 text-sm font-bold text-slate-900">Schedule review lifecycle</h3>
-            <p className="mt-1 max-w-3xl text-[10px] leading-relaxed text-slate-600">This records a prototype review of a simulated allocation. Approval is not real depot-manager authorization and does not dispatch or execute trains. Reviewer identity is demonstration metadata only.</p>
           </div>
-          <div className="flex items-center gap-2"><span className={`rounded-full px-2 py-1 text-[9px] font-bold ${canPersistSchedule ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{canPersistSchedule ? 'FIRESTORE WRITE CLAIM' : 'LOCAL · NOT SAVED'}</span><button onClick={onCreateSchedule} disabled={scheduleWritePending || !canPersistSchedule} className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-[10px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50">{schedule ? 'Save current plan as a new schedule' : 'Save generated plan'}</button></div>
+          <div className="flex items-center gap-2"><span className={`rounded-full px-2 py-1 text-[9px] font-bold ${schedulePersistenceSource === 'LOCAL_DEMO' ? 'bg-amber-50 text-amber-900' : canPersistSchedule ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{schedulePersistenceSource === 'LOCAL_DEMO' ? 'LOCAL DEMO · NOT VERIFIED' : canPersistSchedule ? 'FIRESTORE WRITE CLAIM' : 'LOCAL · NOT SAVED'}</span><button onClick={onCreateSchedule} disabled={scheduleWritePending || !canCreateSchedule} className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-[10px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50">{schedule ? 'Save current plan as a new schedule' : 'Save generated plan'}</button></div>
         </div>
 
         {scheduleWriteError && <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] text-rose-800">{scheduleWriteError}</p>}
         {scheduleWritePending && <p role="status" className="mt-3 text-[10px] text-indigo-700">Saving this simulated lifecycle action…</p>}
 
-        {!schedule && <p className="mt-3 rounded-lg bg-white/80 p-3 text-[10px] text-slate-600">The current generated allocation is not yet saved to a review record. Save it to create version 1 in GENERATED status.</p>}
+        {!schedule && <p className="mt-3 rounded-lg bg-white/80 p-3 text-[10px] text-slate-600">Creates version 1 · GENERATED.</p>}
 
         {schedule && <div className="mt-4 rounded-xl border border-indigo-100 bg-white p-3">
+          {schedulePersistenceSource === 'LOCAL_DEMO' && <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-[10px] font-semibold text-amber-900">LOCAL DEMO · NOT VERIFIED{savedScheduleIsCurrent === false ? ' · Stale for the current planning period or fleet snapshot; save the current proposal to add a version.' : ''}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] font-bold text-slate-900">Current status: <span className="text-indigo-800">{schedule.currentStatus}</span>{schedule.currentVersionNumber ? ` · Version ${schedule.currentVersionNumber}` : ''}</p>
             <p className="font-mono text-[9px] text-slate-500">Schedule {schedule.id}</p>
@@ -104,7 +105,6 @@ export const InductionOutputView: React.FC<InductionOutputViewProps> = ({
           {snapshotPlan?.trainRequirement && <p className="mt-2 text-[9px] text-slate-700"><b>Recorded assumptions:</b> effective capacity {snapshotPlan.trainRequirement.effectivePassengerCapacityPerTrain.toLocaleString()} per train · standby target {snapshotPlan.trainRequirement.configuredStandbyTrains}.</p>}
           {snapshotPlan?.demandForecast && <p className="mt-2 text-[9px] text-slate-700"><b>Demand provenance:</b> {snapshotPlan.demandForecast.dataProvenance} · method {snapshotPlan.demandForecast.method} · model {snapshotPlan.demandForecast.modelName}{snapshotPlan.demandForecast.warnings.length > 0 ? ` · warnings: ${snapshotPlan.demandForecast.warnings.join(' ')}` : ''}</p>}
           {snapshotPlan && Object.keys(snapshotPlan.rationale).length > 0 && <details className="mt-2 text-[9px] text-slate-700"><summary className="cursor-pointer font-semibold">Saved per-train rationale ({Object.keys(snapshotPlan.rationale).length})</summary><ul className="mt-1 space-y-0.5">{Object.entries(snapshotPlan.rationale).map(([trainId, reason]) => <li key={trainId}><b>{trainId}:</b> {reason}</li>)}</ul></details>}
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[9px] leading-relaxed text-amber-900">Review assumptions and limitations: demand and capacity assumptions come from the saved simulated plan; current fleet records may be demo or unverified. This workflow makes no safety certification, operational-readiness, or dispatch claim.</p>
         </div>}
 
         {schedule && schedule.currentStatus === 'GENERATED' && <div className="mt-3 flex flex-wrap items-end gap-2">
@@ -123,7 +123,7 @@ export const InductionOutputView: React.FC<InductionOutputViewProps> = ({
           <button onClick={() => onScheduleAction('REVISE')} disabled={scheduleWritePending || !canPersistSchedule} className="mt-2 rounded-lg border border-rose-200 bg-white px-3 py-2 font-bold text-rose-800 disabled:opacity-50">Save current simulation as a new GENERATED revision</button>
         </div>}
 
-        {schedule?.currentStatus === 'APPROVED' && <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-[10px] text-emerald-900">A simulated approval record exists. The schedule remains unexecuted and undispatched.</p>}
+        {schedule?.currentStatus === 'APPROVED' && <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-[10px] text-emerald-900">Approval is a review record; no dispatch action is available.</p>}
 
         {schedule && <div className="mt-4 border-t border-indigo-100 pt-3">
           <h4 className="text-[10px] font-bold uppercase tracking-wide text-slate-700">Version and decision history</h4>
@@ -143,14 +143,11 @@ export const InductionOutputView: React.FC<InductionOutputViewProps> = ({
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-sky-200 text-sky-800 text-xs font-semibold shadow-xs">
               <Sparkles className="h-3.5 w-3.5 text-sky-600" />
-              <span>{isVerifiedFleet ? 'Rule-Based Fleet Allocation' : 'Illustrative Rule-Based Allocation'} &bull; Period {decision.timePeriod}</span>
+              <span>Rule-Based Allocation &bull; Period {decision.timePeriod}</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight flex items-center gap-2">
-              {isVerifiedFleet ? 'Eligibility-Filtered Fleet Allocation' : 'Illustrative Fleet Allocation'}
+              Fleet Allocation
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 max-w-2xl leading-relaxed">
-              Deterministic rule-based selection using the current fleet records. It does not dispatch trains or approve a schedule.
-            </p>
           </div>
 
           {/* Quick Scenario Controls in pastel styling */}
@@ -259,7 +256,7 @@ export const InductionOutputView: React.FC<InductionOutputViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <Compass className="h-5 w-5 text-sky-600" />
-            <h3 className="text-base font-bold text-slate-800">One-Step Look-Ahead Feasibility Analysis</h3>
+            <h3 className="text-base font-bold text-slate-800">One-Step Look-Ahead</h3>
           </div>
           <span className="text-xs text-slate-500">
             Downstream Projection for Period <span className="text-sky-700 font-mono font-bold">t+1</span>
@@ -304,12 +301,6 @@ export const InductionOutputView: React.FC<InductionOutputViewProps> = ({
           </div>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2.5">
-          <Layers className="h-4 w-4 text-sky-600 flex-shrink-0 mt-0.5" />
-          <p>
-            <strong className="text-slate-800">Look-ahead projection:</strong> The prototype projects {decision.futureReserveMargin} uncommitted healthy train sets and {decision.lookaheadProjectedDeficit} train(s) of downstream deficit for t+1. SIMULATED; not a safety guarantee.
-          </p>
-        </div>
       </div>
 
       {/* Train-by-Train Allocation & Rationale Grid */}

@@ -43,10 +43,13 @@ import {
   ScheduleLifecycleAction,
   MaintenanceBatchTrainProposal,
   MaintenanceBatchTrainResult,
+  InductionDecisionPlan,
+  HourlyDemandCycle,
 } from './types';
 import {
   DEFAULT_DEPOT,
   INITIAL_DEMO_FLEET,
+  getDemoOperatingPeriod,
 } from './services/aiInductionEngine';
 import { runPlanningCoordinator } from './services/planningCoordinator';
 import {
@@ -72,6 +75,12 @@ import {
   type SyntheticDemoImportResult,
 } from './services/syntheticDemoImport';
 import { applyReviewedMaintenanceBatchLocally } from './services/localMaintenanceBatch';
+import {
+  isLocalScheduleSnapshotCurrent,
+  loadLocalScheduleSnapshot,
+  saveLocalScheduleProposal,
+  type LocalScheduleSnapshot,
+} from './services/localSchedulePersistence';
 import type { DepotMaintenanceEventRecord } from './types/depotManagement';
 import type { MaintenanceHistoryEvent, MaintenanceHistoryPersistResult } from './services/maintenanceHistoryImport';
 import { LoginPage } from './components/LoginPage';
@@ -83,15 +92,23 @@ import { SchedulePlanningWorkspace } from './components/SchedulePlanningWorkspac
 import { TicketBookingRushModule } from './components/TicketBookingRushModule';
 import { computeTicketRushTelemetry } from './services/ticketService';
 import { addOperatingDays, DEMO_OPERATING_DATE } from './services/operatingPeriod';
+import { calculatePlanningSummary } from './services/planningSummary';
+import { createMappoDecisionPlan, createMappoDemandCycle, runMappoInference, type MappoInferenceResult } from './services/mappoInferenceApi';
 import { OperationalChatbot } from './components/OperationalChatbot';
 import { ReportsView } from './components/ReportsView';
 import { HistoricalDemandDataPage } from './components/HistoricalDemandDataPage';
 import ScientificBenchmarks from './components/ScientificBenchmarks';
 import { RouteAnalysisPage } from './components/RouteAnalysisPage';
 import { DepotManagementWorkspace } from './components/DepotManagementWorkspace';
-import { getFleetDataStatus, getFleetDataStatusLabel, getFleetDataStatusNotice } from './services/fleetDataStatus';
 
 type AppTab = 'overview' | 'demandForecast' | 'routeAnalysis' | 'fleetAllocation' | 'schedulePlanning' | 'modelEvaluation' | 'reports' | 'depotManagement';
+
+interface StoredMappoInference {
+  snapshotKey: string;
+  result: MappoInferenceResult;
+  plan: InductionDecisionPlan;
+  cycle: HourlyDemandCycle;
+}
 
 const APP_NAV_ITEMS = [
   { key: 'overview', label: 'Dashboard', icon: LayoutDashboard },
@@ -133,13 +150,12 @@ export default function App() {
   const [notification, setNotification] = useState<string | null>(null);
   const [currentSchedule, setCurrentSchedule] = useState<InductionScheduleRecord | null>(null);
   const [scheduleVersions, setScheduleVersions] = useState<InductionScheduleVersion[]>([]);
+  const [localScheduleSnapshot, setLocalScheduleSnapshot] = useState<LocalScheduleSnapshot | null>(null);
   const [scheduleWritePending, setScheduleWritePending] = useState(false);
   const [scheduleWriteError, setScheduleWriteError] = useState<string | null>(null);
-  const fleetDataStatus = getFleetDataStatus(fleet);
-  const showFleetDataNotice = activeTab === 'overview'
-    || activeTab === 'fleetAllocation'
-    || activeTab === 'schedulePlanning'
-    || activeTab === 'reports';
+  const [mappoInference, setMappoInference] = useState<StoredMappoInference | null>(null);
+  const [mappoInferencePending, setMappoInferencePending] = useState(false);
+  const [mappoInferenceError, setMappoInferenceError] = useState<string | null>(null);
 
   // One app-wide Firebase auth listener; local/demo profiles never establish Firebase identity.
   useEffect(() => {
@@ -232,6 +248,27 @@ export default function App() {
   const activeDecision = planningResult.plan;
   const maintenanceMetrics = planningResult.maintenanceMetrics;
   const planningSummary = planningResult.planningSummary;
+  const planningSnapshotKey = `${planningResult.snapshotId}:${planningResult.fleetSnapshotReference}`;
+  const currentMappoInference = mappoInference?.snapshotKey === planningSnapshotKey ? mappoInference : null;
+  const scheduleDecision = currentMappoInference?.plan ?? activeDecision;
+  const scheduleCycle = currentMappoInference?.cycle ?? activeCycle;
+  const schedulePlanningSummary = currentMappoInference
+    ? calculatePlanningSummary(fleet, demandCycles, currentMappoInference.cycle, currentMappoInference.plan, depot)
+    : planningSummary;
+  const selectedOperatingPeriod = getDemoOperatingPeriod(selectedHour, operatingDate);
+  const scheduleProposalSnapshotKey = currentMappoInference?.snapshotKey ?? planningSnapshotKey;
+  const scheduleProposalIsCurrent = scheduleProposalSnapshotKey === planningSnapshotKey
+    && scheduleDecision.operatingPeriod?.start === selectedOperatingPeriod.start
+    && scheduleDecision.operatingPeriod.end === selectedOperatingPeriod.end
+    && scheduleDecision.operatingPeriod.operatingDate === selectedOperatingPeriod.operatingDate
+    && scheduleDecision.operatingPeriod.hour === selectedOperatingPeriod.hour
+    && scheduleDecision.operatingPeriod.timeZone === selectedOperatingPeriod.timeZone;
+  const canCreateLocalSchedule = firebaseAuthInitialized && !firebaseUser && scheduleProposalIsCurrent;
+  const canCreateSchedule = firebaseAuthInitialized
+    && (firebaseUser ? trustedDepotWriter : canCreateLocalSchedule);
+  const savedLocalScheduleIsCurrent = localScheduleSnapshot
+    ? isLocalScheduleSnapshotCurrent(localScheduleSnapshot, planningSnapshotKey, planningResult.fleetSnapshotReference)
+    : null;
 
   // Real-time Ticket Booking Telemetry & Passenger Rush
   const ticketTelemetry = computeTicketRushTelemetry(
@@ -278,7 +315,17 @@ export default function App() {
 
   useEffect(() => {
     setCurrentSchedule(null);
-    if (!firebaseAuthInitialized || !firebaseUser) return;
+    setScheduleVersions([]);
+    setLocalScheduleSnapshot(null);
+    if (!firebaseAuthInitialized) return;
+    if (!firebaseUser) {
+      const local = loadLocalScheduleSnapshot(depot.id);
+      setLocalScheduleSnapshot(local);
+      setCurrentSchedule(local?.schedule ?? null);
+      setScheduleVersions(local?.versions ?? []);
+      setScheduleWriteError(null);
+      return;
+    }
     const uid = firebaseUser.uid;
     return subscribeToLatestSimulatedSchedule(depot.id, uid, (schedule) => {
       if (auth.currentUser?.uid !== uid) return;
@@ -291,8 +338,8 @@ export default function App() {
   }, [depot.id, firebaseAuthInitialized, firebaseUser?.uid]);
 
   useEffect(() => {
-    setScheduleVersions([]);
     if (!firebaseAuthInitialized || !firebaseUser || !currentSchedule) return;
+    setScheduleVersions([]);
     const uid = firebaseUser.uid;
     return subscribeToScheduleVersions(depot.id, currentSchedule.id, uid, (versions) => {
       if (auth.currentUser?.uid === uid) setScheduleVersions(versions);
@@ -349,6 +396,36 @@ export default function App() {
     showToast('Depot initialization complete! Operational dashboard unlocked.');
   };
 
+  const handleRunMappoInference = async () => {
+    if (mappoInferencePending) return;
+    setMappoInferencePending(true);
+    setMappoInferenceError(null);
+    setMappoInference(null);
+    try {
+      const result = await runMappoInference({
+        scenario: demandScenario === 'SURGE' ? 'SURGE' : 'BASELINE',
+        fleetSnapshot: fleet,
+        fleetSource: 'OFFLINE_FIXTURE',
+        depot,
+        operatingPeriod: getDemoOperatingPeriod(selectedHour, operatingDate),
+        randomSeed: 0,
+      });
+      const plan = createMappoDecisionPlan(activeDecision, result);
+      const cycle = createMappoDemandCycle(activeCycle, result);
+      setMappoInference({ snapshotKey: planningSnapshotKey, result, plan, cycle });
+    } catch (error) {
+      setMappoInferenceError(error instanceof Error ? error.message : 'MAPPO inference could not be completed.');
+    } finally {
+      setMappoInferencePending(false);
+    }
+  };
+
+  const handleUseMappoInSchedule = () => {
+    if (!currentMappoInference) return;
+    setActiveTab('schedulePlanning');
+    showToast('The current MAPPO proposal is displayed in Schedule Planning for review only.');
+  };
+
   // Advance to next period or run live induction cycle
   const handleExecuteNextPeriod = () => {
     setIsSimulating(true);
@@ -373,14 +450,50 @@ export default function App() {
   };
 
   const handleCreateSimulatedSchedule = async () => {
-    if (!firebaseAuthInitialized || !firebaseUser || !trustedDepotWriter) {
-      setScheduleWriteError('A Firebase-authenticated user with a trusted depot write claim is required. Demo profiles cannot save schedules.');
+    if (!firebaseAuthInitialized) {
+      setScheduleWriteError('Schedule saving is unavailable until the application has restored its sign-in state.');
+      return;
+    }
+    if (!firebaseUser) {
+      if (!canCreateLocalSchedule || scheduleProposalSnapshotKey !== planningSnapshotKey) {
+        setScheduleWriteError('This schedule proposal is stale because its operating period or fleet snapshot changed. Generate it again before saving.');
+        return;
+      }
+      setScheduleWritePending(true);
+      setScheduleWriteError(null);
+      try {
+        const saved = saveLocalScheduleProposal({
+          depotId: depot.id,
+          plan: scheduleDecision,
+          actor: { actorId: 'local-demo', actorLabel: 'Local Demo' },
+          planningSnapshotKey: scheduleProposalSnapshotKey,
+          currentPlanningSnapshotKey: planningSnapshotKey,
+          currentOperatingPeriod: selectedOperatingPeriod,
+          fleetSnapshotReference: planningResult.fleetSnapshotReference,
+          source: currentMappoInference ? 'MAPPO' : 'RULE-BASED',
+          savedAt: new Date().toISOString(),
+        });
+        setLocalScheduleSnapshot(saved.snapshot);
+        setCurrentSchedule(saved.snapshot.schedule);
+        setScheduleVersions(saved.snapshot.versions);
+        showToast(saved.status === 'DUPLICATE'
+          ? `This unchanged proposal is already saved as local demo version ${saved.snapshot.schedule.currentVersionNumber}.`
+          : `Saved local demo schedule version ${saved.snapshot.schedule.currentVersionNumber}.`);
+      } catch (error) {
+        setScheduleWriteError(error instanceof Error ? error.message : 'The local demo schedule could not be saved.');
+      } finally {
+        setScheduleWritePending(false);
+      }
+      return;
+    }
+    if (!trustedDepotWriter) {
+      setScheduleWriteError('Firestore schedule persistence requires Firebase authentication and the trusted depot-write claim.');
       return;
     }
     setScheduleWritePending(true);
     setScheduleWriteError(null);
     try {
-      const result = await createSimulatedSchedule(depot.id, activeDecision, {
+      const result = await createSimulatedSchedule(depot.id, scheduleDecision, {
         actorId: firebaseUser.uid,
         actorLabel: firebaseUser.displayName ?? 'Firebase user',
       });
@@ -642,11 +755,11 @@ export default function App() {
             <header className="sticky top-0 z-30 flex min-h-[72px] items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 shadow-sm backdrop-blur sm:px-6 lg:px-8">
               <div className="flex min-w-0 items-center gap-3">
                 <button onClick={() => setMobileMenuOpen(true)} aria-label="Open navigation drawer" aria-expanded={mobileMenuOpen} className="rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 lg:hidden"><Menu className="h-5 w-5" /></button>
-                <div className="min-w-0"><p className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg">Planning snapshot</p><p className="hidden text-xs text-slate-500 sm:block">{depot.code} · {activeDecision.timePeriod} · simulated planning</p></div>
+                <div className="min-w-0"><p className="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg">Planning snapshot</p><p className="hidden text-xs text-slate-500 sm:block">{depot.code} · {activeDecision.timePeriod}</p></div>
               </div>
               <div className="flex min-w-0 items-center gap-2 sm:gap-4">
                 <div className="hidden min-w-0 text-right sm:block md:hidden"><p className="max-w-24 truncate text-[11px] font-semibold text-slate-800">{currentUser.displayName}</p></div>
-                <div className="hidden min-w-0 text-right md:block"><p className="truncate text-xs font-semibold text-slate-800">{depot.name} · {depot.code}</p><p className="text-[10px] text-slate-500">{currentUser.displayName}</p></div>
+                <div className="hidden min-w-0 text-right md:block"><p className="truncate text-xs font-semibold text-slate-800">{currentUser.displayName}</p></div>
                 <span title={firebaseUser ? 'Firebase authenticated' : 'Local demo profile'} className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700 sm:hidden">{firebaseUser ? 'Firebase' : 'Demo'}</span>
                 <span className={`hidden rounded-full px-2.5 py-1 text-[10px] font-semibold sm:inline-flex ${firebaseUser ? trustedDepotWriter ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700' : 'bg-amber-50 text-amber-800'}`}>
                   {firebaseUser ? (trustedDepotWriter ? 'FIREBASE · WRITE CLAIM' : 'FIREBASE · READ ONLY') : 'LOCAL DEMO · NOT SIGNED IN'}
@@ -656,13 +769,6 @@ export default function App() {
             </header>
 
             <main className="mx-auto w-full max-w-[1720px] flex-1 space-y-7 overflow-x-hidden px-4 py-6 sm:px-6 sm:py-8 xl:px-10">
-        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950" role="status">
-          <strong>Hyderabad MMTS scope.</strong> Current fleet and planning scenarios are synthetic demonstrations. The available Hyderabad Metro Rail GTFS feed is a separate metro system and is not MMTS network or operational data; no verified MMTS demand, timetable, or fleet feed is currently loaded.
-        </div>
-        {showFleetDataNotice && <div className={`rounded-xl border px-4 py-3 text-xs ${fleetDataStatus === 'VERIFIED' ? 'border-sky-200 bg-sky-50 text-sky-900' : 'border-amber-300 bg-amber-50 text-amber-950'}`} role="status">
-          <strong>Fleet data: {getFleetDataStatusLabel(fleetDataStatus)}.</strong>{' '}
-          {getFleetDataStatusNotice(fleetDataStatus)}
-        </div>}
         {/* Dashboard overview */}
         {activeTab === 'overview' && (
           <DashboardOverview
@@ -690,10 +796,10 @@ export default function App() {
           <SchedulePlanningWorkspace
             fleet={fleet}
             demandCycles={demandCycles}
-            currentCycle={activeCycle}
-              decision={activeDecision}
+            currentCycle={scheduleCycle}
+            decision={scheduleDecision}
             maintenanceMetrics={maintenanceMetrics}
-            planningSummary={planningSummary}
+            planningSummary={schedulePlanningSummary}
             depot={depot}
             selectedHour={selectedHour}
             onSelectHour={setSelectedHour}
@@ -701,6 +807,9 @@ export default function App() {
             scheduleVersions={scheduleVersions}
             scheduleWritePending={scheduleWritePending}
             canPersistSchedule={Boolean(firebaseUser && trustedDepotWriter)}
+            canCreateSchedule={canCreateSchedule}
+            schedulePersistenceSource={localScheduleSnapshot ? 'LOCAL_DEMO' : firebaseUser ? 'FIRESTORE' : 'NONE'}
+            savedScheduleIsCurrent={savedLocalScheduleIsCurrent}
             scheduleWriteError={scheduleWriteError}
             onCreateSchedule={() => void handleCreateSimulatedSchedule()}
             onScheduleAction={(action, details) => void handleScheduleLifecycleAction(action, details)}
@@ -708,6 +817,7 @@ export default function App() {
             onSimulateScenario={(scenario) => void handleSimulateScenario(scenario)}
             isSimulating={isSimulating}
             onOpenReports={() => setActiveTab('reports')}
+            decisionSource={currentMappoInference ? 'MAPPO' : 'RULE-BASED'}
           />
         )}
 
@@ -730,6 +840,11 @@ export default function App() {
             firebaseSignedIn={Boolean(firebaseUser)}
             canPersistSyntheticDemoToFirestore={Boolean(firebaseUser && trustedDepotWriter)}
             onApplySyntheticDemoImport={handleApplySyntheticDemoImport}
+            mappoInference={currentMappoInference?.result ?? null}
+            mappoInferencePending={mappoInferencePending}
+            mappoInferenceError={mappoInferenceError}
+            onRunMappoInference={() => void handleRunMappoInference()}
+            onUseMappoInSchedule={handleUseMappoInSchedule}
           />
         )}
 
@@ -814,7 +929,6 @@ export default function App() {
             <span className="flex items-center gap-1 text-emerald-700 font-mono font-medium">
               <ShieldCheck className="h-3.5 w-3.5" /> Depot writes require trusted role claims
             </span>
-            <span className="text-slate-500">Synthetic baseline • rule-based allocation</span>
           </div>
         </div>
       </footer>

@@ -23,6 +23,7 @@ class Settings:
     model_runs_directory: Path = PROJECT_ROOT / "ml" / "experiments"
     hyderabad_model_runs_directory: Path = PROJECT_ROOT / "ml" / "experiments" / "hyderabad"
     hyderabad_forecast_predictions_directory: Path = PROJECT_ROOT / "ml" / "predictions" / "hyderabad"
+    mappo_checkpoint_path: Path = PROJECT_ROOT / "ml" / "experiments" / "marl_task5_v1" / "training" / "marl-task5-12ep-seed-41001-v1" / "episode-000001.json"
 
 
 def get_settings() -> Settings:
@@ -66,6 +67,12 @@ def get_settings() -> Settings:
     )).expanduser()
     if not hyderabad_forecast_predictions_directory.is_absolute():
         hyderabad_forecast_predictions_directory = PROJECT_ROOT / hyderabad_forecast_predictions_directory
+    mappo_checkpoint_path = Path(os.getenv(
+        "RAILSYNC_MAPPO_CHECKPOINT_PATH",
+        str(PROJECT_ROOT / "ml" / "experiments" / "marl_task5_v1" / "training" / "marl-task5-12ep-seed-41001-v1" / "episode-000001.json"),
+    )).expanduser()
+    if not mappo_checkpoint_path.is_absolute():
+        mappo_checkpoint_path = PROJECT_ROOT / mappo_checkpoint_path
     return Settings(
         service_name=os.getenv("METROINDUCT_ML_SERVICE_NAME", "MetroInductAI ML Service"),
         api_version=os.getenv("METROINDUCT_ML_API_VERSION", "0.1.0"),
@@ -80,4 +87,5 @@ def get_settings() -> Settings:
         model_runs_directory=model_runs_directory.resolve(),
         hyderabad_model_runs_directory=hyderabad_model_runs_directory.resolve(),
         hyderabad_forecast_predictions_directory=hyderabad_forecast_predictions_directory.resolve(),
+        mappo_checkpoint_path=mappo_checkpoint_path.resolve(),
     )

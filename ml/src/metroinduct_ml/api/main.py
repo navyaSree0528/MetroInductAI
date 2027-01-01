@@ -11,6 +11,7 @@ from metroinduct_ml.api.routes.forecasts import router as forecasts_router
 from metroinduct_ml.api.routes.hyderabad_forecasts import router as hyderabad_forecasts_router
 from metroinduct_ml.api.routes.optimization import router as optimization_router
 from metroinduct_ml.api.routes.benchmarks import router as benchmarks_router
+from metroinduct_ml.api.routes.marl_inference import router as marl_inference_router
 
 settings = get_settings()
 
@@ -34,3 +35,4 @@ app.include_router(hyderabad_forecasts_router, prefix="/api/v1")
 app.include_router(optimization_router, prefix="/api/v1")
 app.include_router(benchmarks_router, prefix="/api/v1")
 app.include_router(agent_router, prefix="/api/v1")
+app.include_router(marl_inference_router, prefix="/api/v1")

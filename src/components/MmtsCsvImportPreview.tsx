@@ -68,9 +68,9 @@ export const MmtsCsvImportPreview: React.FC<MmtsCsvImportPreviewProps> = ({ depo
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700"><FileSearch className="h-5 w-5" /></span>
       <div className="min-w-0 flex-1">
         <h2 id="mmts-import-heading" className="text-lg font-bold text-slate-900">MMTS data validation preview</h2>
-      <p className="mt-1 text-sm text-slate-600">CSV contents are validated locally. An authorized depot user may save provenance and validation counts only.</p>
+      <p className="mt-1 text-sm text-slate-600">Trusted depot-write access saves provenance and validation counts only.</p>
       </div>
-      <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">ROWS STAY LOCAL</span>
+      <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">LOCAL PREVIEW</span>
     </div>
 
     <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(220px,1fr)_minmax(220px,1fr)] sm:items-end">
